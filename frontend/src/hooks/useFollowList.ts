@@ -42,8 +42,17 @@ export function useFollowList(listKey: string, userId: string, kind: FollowListK
   // 新しく開いた一覧は先頭から、「戻る」で開いた一覧は元の位置から見せる。
   useLayoutEffect(function () {
     window.scrollTo(0, list?.scrollY ?? 0);
+
+    // ブラウザの戻る・進むでは、この画面が外れる前にブラウザがスクロールを動かすことがある。
+    // 動く前の popstate の時点で位置を控える。
+    let scrollYAtPopState: number | undefined;
+    function keepScrollY() {
+      scrollYAtPopState = window.scrollY;
+    }
+    window.addEventListener("popstate", keepScrollY);
     return function () {
-      saveFollowListScroll(listKey, window.scrollY);
+      window.removeEventListener("popstate", keepScrollY);
+      saveFollowListScroll(listKey, scrollYAtPopState ?? window.scrollY);
     };
   }, []);
 

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import axios, { type AxiosAdapter } from "axios";
 import { act } from "react";
-import { createRoot } from "react-dom/client";
+import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import App from "./App";
 import { apiClient } from "./api/client";
@@ -35,26 +35,41 @@ vi.mock("./components/system/KindleSyncBootstrap", () => ({
   KindleSyncBootstrap: () => null,
 }));
 
-function respond(url: string) {
+function respond(url: string, params?: { cursor?: string }) {
   const viewer = firebase.auth.currentUser?.uid ?? "";
   if (url === "/posts/timeline") return { posts: [], limit: 20, offset: 0 };
   if (url.endsWith("/following")) {
-    const name = `row_for_${viewer}`;
-    return { users: [{ id: name, username: name, display_name: name, is_following: true, is_me: false }] };
+    const name = params?.cursor ? `next_row_for_${viewer}` : `row_for_${viewer}`;
+    return {
+      users: [{ id: name, username: name, display_name: name, is_following: true, is_me: false }],
+      ...(params?.cursor ? {} : { next_cursor: "cursor" }),
+    };
   }
   return { id: viewer, username: viewer, display_name: viewer, following_count: 1, follower_count: 0 };
 }
 
-const adapter: AxiosAdapter = async (config) => ({
-  data: respond(config.url ?? ""),
-  status: 200,
-  statusText: "OK",
-  headers: {},
-  config,
-});
+// 要求したときの利用者への応答を作ってから、テストが止めている間は返さずに待つ。
+let holdResponse: (url: string) => Promise<void>;
+const adapter: AxiosAdapter = async (config) => {
+  const url = config.url ?? "";
+  const data = respond(url, config.params);
+  await holdResponse(url);
+  return { data, status: 200, statusText: "OK", headers: {}, config };
+};
 const originalAdapters = [axios.defaults.adapter, apiClient.defaults.adapter];
 
 let container: HTMLDivElement;
+let root: Root;
+
+async function openPage(path: string) {
+  window.history.replaceState(null, "", path);
+  root = createRoot(container);
+  await act(async () => root.render(<App />));
+}
+
+function readRows() {
+  return [...container.querySelectorAll("main li")].map((row) => row.textContent?.split("@")[1]);
+}
 
 async function click(element: Element | null | undefined) {
   if (!element) throw new Error("element to click is missing");
@@ -76,6 +91,7 @@ async function goBack() {
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("scrollTo", vi.fn());
+  holdResponse = async () => {};
   axios.defaults.adapter = adapter;
   apiClient.defaults.adapter = adapter;
   container = document.createElement("div");
@@ -83,6 +99,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  act(() => root.unmount());
   container.remove();
   [axios.defaults.adapter, apiClient.defaults.adapter] = originalAdapters;
   vi.unstubAllGlobals();
@@ -90,9 +107,7 @@ afterEach(() => {
 
 it("does not show rows loaded by the previous user after another user signs in", async () => {
   firebase.changeUser("alice");
-  window.history.replaceState(null, "", "/?tab=profile");
-  const root = createRoot(container);
-  await act(async () => root.render(<App />));
+  await openPage("/?tab=profile");
   await click(findByText("main a", "フォロー"));
   expect(container.textContent).toContain("@row_for_alice");
 
@@ -105,5 +120,34 @@ it("does not show rows loaded by the previous user after another user signs in",
 
   expect(container.textContent).toContain("@row_for_bob");
   expect(container.textContent).not.toContain("@row_for_alice");
-  act(() => root.unmount());
+});
+
+it("reads the open list again when the user changes without a logout", async () => {
+  firebase.changeUser("alice");
+  await openPage("/users/user-a/following");
+  expect(readRows()).toEqual(["row_for_alice"]);
+
+  await act(async () => firebase.changeUser("bob"));
+
+  expect(readRows()).toEqual(["row_for_bob"]);
+  expect(container.textContent).not.toContain("まだいません");
+});
+
+it("drops the next page of the previous user when the user changes while it is loading", async () => {
+  firebase.changeUser("alice");
+  await openPage("/users/user-a/following");
+  let answerAlice = () => {};
+  holdResponse = () =>
+    new Promise((resolve) => {
+      answerAlice = resolve;
+    });
+  await click(findByText("main button", "More"));
+  holdResponse = async () => {};
+
+  await act(async () => firebase.changeUser("bob"));
+  await act(async () => answerAlice());
+
+  expect(readRows()).toEqual(["row_for_bob"]);
+  await click(findByText("main button", "More"));
+  expect(readRows()).toEqual(["row_for_bob", "next_row_for_bob"]);
 });

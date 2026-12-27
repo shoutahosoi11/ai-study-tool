@@ -41,7 +41,7 @@ export function FollowListPage({ listKey, userId, kind }: Props) {
         </p>
       )}
       {loading && <LoadingState />}
-      {!loading && !error && users.length === 0 && <EmptyState title="まだいません" description="" />}
+      {!loading && !error && users.length === 0 && <EmptyState title="まだいません" />}
       {!loading && hasMore && (
         <div style={{ display: "flex", justifyContent: "center", marginTop: theme.spacing.md }}>
           <Button variant="outline" onClick={loadMore}>

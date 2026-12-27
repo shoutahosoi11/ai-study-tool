@@ -106,12 +106,18 @@ async function moveTo(path: string) {
   });
 }
 
-async function goBack() {
+// ブラウザは popstate の後、画面が替わる前にスクロールを動かすことがある。browserScrollY はその位置。
+async function moveInHistory(steps: -1 | 1, browserScrollY?: number) {
   await act(async () => {
     const moved = new Promise((resolve) => window.addEventListener("popstate", resolve, { once: true }));
-    window.history.back();
+    window.history.go(steps);
     await moved;
+    if (browserScrollY !== undefined) window.scrollTo(0, browserScrollY);
   });
+}
+
+function goBack() {
+  return moveInHistory(-1);
 }
 
 async function click(element: Element | null | undefined) {
@@ -226,6 +232,7 @@ describe("a list without rows", () => {
     await openPage("/users/user-a/followers");
 
     expect(container.querySelector("main")?.textContent).toContain("まだいません");
+    expect([...container.querySelectorAll('main [role="status"] span')].filter((span) => !span.textContent)).toEqual([]);
     expect(findMoreButton()).toBeUndefined();
   });
 
@@ -483,6 +490,32 @@ describe("returning to a list", () => {
 
     await click(findMoreButton());
     expect(readRows()).toEqual(numberedNames(45, 1));
+  });
+
+  it("restores the position when it was left with the browser's back and opened with forward", async () => {
+    await openListOf40From45();
+    window.scrollTo(0, 1234);
+
+    await moveInHistory(-1, 0);
+    expect(currentPath()).toBe("/?tab=profile");
+    await moveInHistory(1, 0);
+
+    expect(readRows()).toEqual(numberedNames(45, 6));
+    expect(window.scrollY).toBe(1234);
+  });
+
+  it("restores the position again after going back, forward and back", async () => {
+    await openListOf40From45();
+    window.scrollTo(0, 1234);
+    await click(findLink("@p11"));
+    await moveInHistory(-1, 0);
+    expect(window.scrollY).toBe(1234);
+
+    await moveInHistory(1, 0);
+    expect(container.textContent).toContain("bio of p11");
+    await moveInHistory(-1, 0);
+
+    expect(window.scrollY).toBe(1234);
   });
 
   it("reads again from the top when the count is pressed again", async () => {

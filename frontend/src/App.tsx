@@ -2,6 +2,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams, useSear
 import { ProtectedRoute } from "./components/common/ProtectedRoute";
 import { AppShell } from "./components/layout/AppShell";
 import { OnboardingGuide } from "./components/system/OnboardingGuide";
+import { useFollowListStore } from "./hooks/useFollowListStore";
 import {
   AdminAdMobPage,
   AdminBillingPage,
@@ -49,11 +50,12 @@ function UserPage() {
 function UserFollowListPage({ kind }: { kind: FollowListKind }) {
   const { id = "" } = useParams();
   const location = useLocation();
-  const listKey = `${location.key}/${id}/${kind}`;
+  const clearedCount = useFollowListStore((state) => state.clearedCount);
+  const listKey = `${clearedCount}/${location.key}/${id}/${kind}`;
 
   return (
     <AppShell>
-      {/* 一覧が変わったら状態を作り直し、前の一覧への遅い応答を表示しない。 */}
+      {/* 一覧かログイン中の利用者が変わったら状態を作り直し、前の一覧への遅い応答を表示しない。 */}
       <FollowListPage key={listKey} listKey={listKey} userId={id} kind={kind} />
     </AppShell>
   );
