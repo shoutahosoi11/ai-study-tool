@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { theme } from "../../theme";
 import { Button } from "./Button";
 
@@ -14,10 +15,14 @@ type Props = {
 export function UnfollowConfirmModal({ userName, openButton, busy, error, onConfirm, onClose }: Props) {
   const dialogRef = useRef<HTMLDivElement>(null);
 
+  // 画面の順で、キャンセル、解除。通信中は空になる。
+  function getEnabledButtons() {
+    return Array.from(dialogRef.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []);
+  }
+
   useEffect(
     function () {
-      // 画面の順で最初のボタン（キャンセル）にフォーカスする。
-      dialogRef.current?.querySelector("button")?.focus();
+      getEnabledButtons()[0]?.focus();
       return function () {
         openButton.focus();
       };
@@ -25,7 +30,7 @@ export function UnfollowConfirmModal({ userName, openButton, busy, error, onConf
     [openButton],
   );
 
-  // 通信中はフォーカスが確認の外に出るので、Esc は document で受ける。
+  // フォーカスが確認の外にあっても閉じられるように、Esc は document で受ける。
   useEffect(
     function () {
       function handleKeyDown(event: KeyboardEvent) {
@@ -39,9 +44,26 @@ export function UnfollowConfirmModal({ userName, openButton, busy, error, onConf
     [busy, onClose],
   );
 
+  function keepTabInside(event: ReactKeyboardEvent) {
+    if (event.key !== "Tab") return;
+    event.preventDefault();
+    const buttons = getEnabledButtons();
+    const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    const next = current + (event.shiftKey ? -1 : 1);
+    buttons[(next + buttons.length) % buttons.length]?.focus();
+  }
+
+  function handleConfirm() {
+    // この後どちらのボタンも押せなくなる。フォーカスが裏の画面に出ないように、先に確認の枠へ移す。
+    dialogRef.current?.focus();
+    onConfirm();
+  }
+
   return (
     <div
       ref={dialogRef}
+      tabIndex={-1}
+      onKeyDown={keepTabInside}
       onClick={function (event) {
         if (event.target === event.currentTarget && !busy) onClose();
       }}
@@ -58,6 +80,7 @@ export function UnfollowConfirmModal({ userName, openButton, busy, error, onConf
         padding: theme.spacing.md,
         // 画面下のタブ（z-index 100）より上に出す。
         zIndex: 240,
+        outline: "none",
       }}
     >
       <div
@@ -88,7 +111,7 @@ export function UnfollowConfirmModal({ userName, openButton, busy, error, onConf
           <Button variant="ghost" onClick={onClose} disabled={busy}>
             キャンセル
           </Button>
-          <Button variant="danger" onClick={onConfirm} loading={busy}>
+          <Button variant="danger" onClick={handleConfirm} loading={busy}>
             解除
           </Button>
         </div>

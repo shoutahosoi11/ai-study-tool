@@ -343,6 +343,58 @@ describe("unfollowing", () => {
 
     expect(container.querySelector('[role="alert"]')).toBeNull();
   });
+
+  // jsdom は Tab でフォーカスを動かさない。戻り値は、ブラウザが裏の画面へフォーカスを動かせるかどうか。
+  async function pressTab(shiftKey = false) {
+    const event = new KeyboardEvent("keydown", { key: "Tab", shiftKey, bubbles: true, cancelable: true });
+    await act(async () => {
+      document.activeElement!.dispatchEvent(event);
+    });
+    return !event.defaultPrevented;
+  }
+
+  it.each([
+    ["Tab", false],
+    ["Shift+Tab", true],
+  ])("moves the focus only between the two buttons of the confirmation with %s", async (_key, shiftKey) => {
+    await openFollowedProfile();
+    await click(findButton("フォロー中"));
+    const cancelButton = findButton("キャンセル", findDialog()!);
+    const unfollowButton = findButton("解除", findDialog()!);
+    expect(document.activeElement).toBe(cancelButton);
+
+    expect(await pressTab(shiftKey)).toBe(false);
+    expect(document.activeElement).toBe(unfollowButton);
+
+    expect(await pressTab(shiftKey)).toBe(false);
+    expect(document.activeElement).toBe(cancelButton);
+  });
+
+  it("keeps the focus in the confirmation while the request is running and after it fails", async () => {
+    let fail = () => {};
+    intercept = (request, apply) =>
+      request.startsWith("delete ")
+        ? new Promise((_resolve, reject) => {
+            fail = () => reject(httpError(500));
+          })
+        : Promise.resolve(apply());
+    await openFollowedProfile();
+    await click(findButton("フォロー中"));
+
+    findButton("解除", findDialog()!)!.focus();
+    await click(findButton("解除", findDialog()!));
+
+    // 押せなくなったボタンに残すと、ブラウザがフォーカスを裏の画面に移す。
+    expect(document.activeElement).toBe(findDialog());
+    expect(await pressTab()).toBe(false);
+    expect(await pressTab(true)).toBe(false);
+    expect(document.activeElement).toBe(findDialog());
+
+    await act(async () => fail());
+    expect(await pressTab()).toBe(false);
+    expect(document.activeElement).toBe(findButton("キャンセル", findDialog()!));
+  });
+
   it("closes on Esc even after the focus has left the confirmation", async () => {
     await openFollowedProfile();
     await click(findButton("フォロー中"));
