@@ -3,9 +3,11 @@ package persistence
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 	"github.com/shout/ai-study-tool/backend/internal/domain"
 	"github.com/shout/ai-study-tool/backend/internal/repository/sqlcgen"
 )
@@ -38,6 +40,11 @@ func (r *socialRepository) Follow(ctx context.Context, followerID, followeeID st
 		FolloweeID: parsedFolloweeID,
 	})
 	if err != nil {
+		var pqErr *pq.Error
+		// follows の外部キー違反は、相手の利用者がいないとき。
+		if errors.As(err, &pqErr) && pqErr.Code == "23503" {
+			return fmt.Errorf("social repo: follow insert: %w", domain.ErrNotFound)
+		}
 		return fmt.Errorf("social repo: follow insert: %w", err)
 	}
 
@@ -55,12 +62,23 @@ func (r *socialRepository) Unfollow(ctx context.Context, followerID, followeeID 
 		return fmt.Errorf("social repo: parse followee id: %w", err)
 	}
 
-	_, err = r.queries.UnfollowUser(ctx, sqlcgen.UnfollowUserParams{
+	deleted, err := r.queries.UnfollowUser(ctx, sqlcgen.UnfollowUserParams{
 		FollowerID: parsedFollowerID,
 		FolloweeID: parsedFolloweeID,
 	})
 	if err != nil {
 		return fmt.Errorf("social repo: unfollow delete: %w", err)
+	}
+
+	// 何も消えないのは、解除済み（成功）か、相手の利用者がいないとき。
+	if deleted == 0 {
+		var exists bool
+		if err := r.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM users WHERE id = $1)`, parsedFolloweeID).Scan(&exists); err != nil {
+			return fmt.Errorf("social repo: unfollow check user: %w", err)
+		}
+		if !exists {
+			return fmt.Errorf("social repo: unfollow: %w", domain.ErrNotFound)
+		}
 	}
 
 	return nil

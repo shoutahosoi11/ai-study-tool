@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { getApiErrorStatus } from "../../api/errors";
 import { getUser } from "../../api/users";
+import { FollowButton } from "../../components/common/FollowButton";
 import { Spinner } from "../../components/common/Spinner";
 import { theme } from "../../theme";
 import type { UserProfileResponse } from "../../types/user";
@@ -32,6 +33,13 @@ export function UserProfilePage({ userId }: Props) {
     [userId],
   );
 
+  function handleFollowChange(isFollowing: boolean) {
+    setProfile(function (prev) {
+      if (!prev) return prev;
+      return { ...prev, is_following: isFollowing, follower_count: prev.follower_count + (isFollowing ? 1 : -1) };
+    });
+  }
+
   if (loading) {
     return (
       <div style={{ display: "flex", justifyContent: "center", padding: theme.spacing.xl }}>
@@ -57,6 +65,12 @@ export function UserProfilePage({ userId }: Props) {
       {profile && (
         <div style={{ display: "flex", flexDirection: "column", gap: theme.spacing.lg }}>
           <ProfileSummary profile={profile} />
+          <FollowButton
+            userId={userId}
+            userName={profile.display_name || profile.username}
+            isFollowing={profile.is_following}
+            onChange={handleFollowChange}
+          />
         </div>
       )}
     </div>

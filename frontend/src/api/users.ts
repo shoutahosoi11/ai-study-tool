@@ -16,6 +16,14 @@ export async function getUser(userId: string): Promise<UserProfileResponse> {
   return res.data;
 }
 
+export async function followUser(userId: string): Promise<void> {
+  await apiClient.post(`/users/${encodeURIComponent(userId)}/follow`);
+}
+
+export async function unfollowUser(userId: string): Promise<void> {
+  await apiClient.delete(`/users/${encodeURIComponent(userId)}/follow`);
+}
+
 export async function updateQuestionSettings(defaultQuestionCount: number): Promise<MeResponse> {
   const res = await apiClient.put<MeResponse>("/users/me/question-settings", {
     default_question_count: defaultQuestionCount,

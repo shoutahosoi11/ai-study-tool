@@ -79,10 +79,12 @@ func (h *SocialHandler) Follow(c echo.Context) error {
 	if targetID == "" {
 		return echo.NewHTTPError(http.StatusBadRequest, "user id is required")
 	}
-	if _, err := uuid.Parse(targetID); err != nil {
+	targetUUID, err := uuid.Parse(targetID)
+	if err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid user id")
 	}
-	if err := h.socialUsecase.Follow(c.Request().Context(), userID, targetID); err != nil {
+	// 大文字などの表記でも自分と判定できるように、正規の形で渡す。
+	if err := h.socialUsecase.Follow(c.Request().Context(), userID, targetUUID.String()); err != nil {
 		return h.socialError(err)
 	}
 	return c.JSON(http.StatusOK, map[string]string{"status": "followed"})
@@ -97,10 +99,12 @@ func (h *SocialHandler) Unfollow(c echo.Context) error {
 	if targetID == "" {
 		return echo.NewHTTPError(http.StatusBadRequest, "user id is required")
 	}
-	if _, err := uuid.Parse(targetID); err != nil {
+	targetUUID, err := uuid.Parse(targetID)
+	if err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid user id")
 	}
-	if err := h.socialUsecase.Unfollow(c.Request().Context(), userID, targetID); err != nil {
+	// 大文字などの表記でも自分と判定できるように、正規の形で渡す。
+	if err := h.socialUsecase.Unfollow(c.Request().Context(), userID, targetUUID.String()); err != nil {
 		return h.socialError(err)
 	}
 	return c.JSON(http.StatusOK, map[string]string{"status": "unfollowed"})

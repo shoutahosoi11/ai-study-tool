@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   createPostComment,
   fetchPostQuestions,
@@ -69,6 +70,7 @@ export function StudyPostCard({ post }: Props) {
   const [actionError, setActionError] = useState("");
 
   const hasQuestionCard = post.type === "question" && post.question_count > 0;
+  const openDetailLabel = `${displayName} の投稿詳細を開く`;
 
   async function handleSolveQuestions() {
     setQuestionError("");
@@ -203,22 +205,21 @@ export function StudyPostCard({ post }: Props) {
         <div className="study-post-card__row">
           <Avatar name={displayName} src={post.avatar_url} size={40} />
           <div className="study-post-card__main">
-            <button
-              type="button"
-              onClick={openDetail}
-              className="study-post-card__open"
-              aria-label={`${displayName} の投稿詳細を開く`}
-            >
-              <div className="study-post-card__meta">
+            <div className="study-post-card__meta">
+              <Link to={`/users/${post.user_id}`} className="study-post-card__author">
                 <strong>{displayName}</strong>
                 <span>@{post.username}</span>
+              </Link>
+              <button type="button" onClick={openDetail} className="study-post-card__open-date" aria-label={openDetailLabel}>
                 <time dateTime={post.created_at}>{formatDate(post.created_at)}</time>
-              </div>
+              </button>
+            </div>
 
-              {post.body && (
+            {post.body && (
+              <button type="button" onClick={openDetail} className="study-post-card__open" aria-label={openDetailLabel}>
                 <p className="study-post-card__body">{post.body}</p>
-              )}
-            </button>
+              </button>
+            )}
 
             {hasQuestionCard && (
               <TimelineQuestionCard
