@@ -210,6 +210,7 @@ func waitForSocialLockWaiters(t *testing.T, db *sql.DB, want int) {
 SELECT COUNT(*)
 FROM pg_stat_activity
 WHERE datname = current_database() AND wait_event_type = 'Lock'
+  AND query LIKE 'SELECT user_id FROM comments %FOR UPDATE'
 `).Scan(&waiting); err != nil {
 			t.Fatalf("count lock waiters: %v", err)
 		}

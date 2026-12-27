@@ -104,7 +104,7 @@ func callDeleteComment(social *stubSocialUsecase, posts *stubSocialPostUsecase, 
 	rec := httptest.NewRecorder()
 	c := echo.New().NewContext(req, rec)
 	c.Set(middleware.ContextFirebaseUIDKey, "firebase-uid-1")
-	c.SetParamNames("id", "commentId")
+	c.SetParamNames("id", "comment_id")
 	c.SetParamValues(postID, commentID)
 
 	return rec, handler.DeleteComment(c)
@@ -148,6 +148,10 @@ func TestDeleteCommentRejectsInvalidIDs(t *testing.T) {
 	}{
 		{name: "post id", postID: "bad", commentID: uuid.NewString(), wantMessage: "invalid post id"},
 		{name: "comment id", postID: uuid.NewString(), commentID: "bad", wantMessage: "invalid comment id"},
+		{name: "post id as urn", postID: "urn:uuid:" + uuid.NewString(), commentID: uuid.NewString(), wantMessage: "invalid post id"},
+		{name: "comment id as urn", postID: uuid.NewString(), commentID: "urn:uuid:" + uuid.NewString(), wantMessage: "invalid comment id"},
+		{name: "post id with extra characters", postID: "x" + uuid.NewString() + "x", commentID: uuid.NewString(), wantMessage: "invalid post id"},
+		{name: "comment id with extra characters", postID: uuid.NewString(), commentID: "x" + uuid.NewString() + "x", wantMessage: "invalid comment id"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

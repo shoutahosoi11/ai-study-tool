@@ -208,11 +208,11 @@ func (h *SocialHandler) CreateComment(c echo.Context) error {
 
 func (h *SocialHandler) DeleteComment(c echo.Context) error {
 	postID := c.Param("id")
-	if _, err := uuid.Parse(postID); err != nil {
+	if !isStandardUUID(postID) {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid post id")
 	}
-	commentID := c.Param("commentId")
-	if _, err := uuid.Parse(commentID); err != nil {
+	commentID := c.Param("comment_id")
+	if !isStandardUUID(commentID) {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid comment id")
 	}
 	userID, err := h.ensureVisiblePost(c, postID)
@@ -229,6 +229,13 @@ func (h *SocialHandler) DeleteComment(c echo.Context) error {
 		return h.socialError(err)
 	}
 	return c.JSON(http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+// isStandardUUID accepts only the 36-character form. uuid.Parse also takes
+// other forms, some of which the database rejects.
+func isStandardUUID(id string) bool {
+	_, err := uuid.Parse(id)
+	return err == nil && len(id) == 36
 }
 
 func (h *SocialHandler) ListComments(c echo.Context) error {
