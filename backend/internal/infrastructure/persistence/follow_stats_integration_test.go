@@ -32,10 +32,10 @@ func TestFollowStatsRepositoryIntegration(t *testing.T) {
 		target string
 		want   domain.FollowStats
 	}{
-		{name: "C01 own counts", viewer: "me", target: "me", want: domain.FollowStats{FollowerCount: 3, FollowingCount: 2}},
-		{name: "C02 counts of the target seen by a user the target follows", viewer: "b", target: "me", want: domain.FollowStats{FollowerCount: 3, FollowingCount: 2}},
-		{name: "C02 is_following is the viewer's relation", viewer: "d", target: "me", want: domain.FollowStats{FollowerCount: 3, FollowingCount: 2, IsFollowing: true}},
-		{name: "C03 zero follows", viewer: "me", target: "loner", want: domain.FollowStats{}},
+		{name: "own counts", viewer: "me", target: "me", want: domain.FollowStats{FollowerCount: 3, FollowingCount: 2}},
+		{name: "counts of the target seen by a user the target follows", viewer: "b", target: "me", want: domain.FollowStats{FollowerCount: 3, FollowingCount: 2}},
+		{name: "is_following is the viewer's relation", viewer: "d", target: "me", want: domain.FollowStats{FollowerCount: 3, FollowingCount: 2, IsFollowing: true}},
+		{name: "zero follows", viewer: "me", target: "loner", want: domain.FollowStats{}},
 	}
 
 	for _, tc := range cases {
