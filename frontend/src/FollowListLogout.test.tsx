@@ -45,7 +45,15 @@ function respond(url: string, params?: { cursor?: string }) {
       ...(params?.cursor ? {} : { next_cursor: "cursor" }),
     };
   }
-  return { id: viewer, username: viewer, display_name: viewer, following_count: 1, follower_count: 0 };
+  return {
+    id: viewer,
+    username: viewer,
+    display_name: viewer,
+    following_count: 1,
+    follower_count: 0,
+    // alice だけが、開いているプロフィールの人をフォローしている。
+    is_following: viewer === "alice",
+  };
 }
 
 // 要求したときの利用者への応答を作ってから、テストが止めている間は返さずに待つ。
@@ -150,4 +158,14 @@ it("drops the next page of the previous user when the user changes while it is l
   expect(readRows()).toEqual(["row_for_bob"]);
   await click(findByText("main button", "More"));
   expect(readRows()).toEqual(["row_for_bob", "next_row_for_bob"]);
+});
+
+it("reads the open profile again when the user changes without a logout", async () => {
+  firebase.changeUser("alice");
+  await openPage("/users/user-a");
+  expect(findByText("main button", "フォロー")?.textContent).toBe("フォロー中");
+
+  await act(async () => firebase.changeUser("bob"));
+
+  expect(findByText("main button", "フォロー")?.textContent).toBe("フォローする");
 });

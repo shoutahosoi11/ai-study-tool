@@ -959,7 +959,8 @@ describe("while a follow request is still running", () => {
   });
 
   it("does not change the profile shown to the next signed-in user", async () => {
-    const held = holdPost(true);
+    // 前の利用者の要求なので、次の利用者が読み直したプロフィールには入っていない。
+    const held = holdPost();
     await openPage("/users/user-b");
     await click(findProfileButton());
 

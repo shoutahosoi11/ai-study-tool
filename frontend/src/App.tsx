@@ -49,9 +49,10 @@ function MainPage() {
 
 function UserPage() {
   const { id = "" } = useParams();
+  const clearedCount = useFollowListStore((state) => state.clearedCount);
 
-  // 利用者が変わったら状態を作り直し、前の利用者への遅い応答を表示しない。
-  return <UserProfilePage key={id} userId={id} />;
+  // 見ている人かログイン中の利用者が変わったら状態を作り直し、前の人への遅い応答を表示しない。
+  return <UserProfilePage key={`${clearedCount}/${id}`} userId={id} />;
 }
 
 function UserFollowListPage({ kind }: { kind: FollowListKind }) {
