@@ -4,7 +4,7 @@ import { getApiErrorStatus } from "../../api/errors";
 import { getUser } from "../../api/users";
 import { FollowButton } from "../../components/common/FollowButton";
 import { Spinner } from "../../components/common/Spinner";
-import { setFollowingInFollowLists, useFollowListStore } from "../../hooks/useFollowListStore";
+import { useFollowListStore } from "../../hooks/useFollowListStore";
 import { theme } from "../../theme";
 import type { UserProfileResponse } from "../../types/user";
 import { ProfileSummary } from "./ProfileSummary";
@@ -17,26 +17,36 @@ export function UserProfilePage({ userId }: Props) {
   const [profile, setProfile] = useState<UserProfileResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const clearedCount = useFollowListStore((state) => state.clearedCount);
+  const followChange = useFollowListStore((state) => state.followChanges[userId]);
 
   useEffect(
     function () {
+      let ignore = false;
+      // ボタンはすぐ替え、人数はサーバーから読み直す。読み直しの間も今の表示のままにする。
+      if (followChange) {
+        setProfile((prev) => prev && { ...prev, is_following: followChange.isFollowing });
+      }
       getUser(userId)
-        .then(setProfile)
+        .then(function (res) {
+          if (!ignore) setProfile(res);
+        })
         .catch(function (cause: unknown) {
+          if (ignore) return;
           // 400 は形の違うID。どちらのURLにも利用者がいない。
           const status = getApiErrorStatus(cause);
           setError(status === 404 || status === 400 ? "見つかりません" : "プロフィールの取得に失敗しました");
         })
         .finally(function () {
-          setLoading(false);
+          if (!ignore) setLoading(false);
         });
+      return function () {
+        ignore = true;
+      };
     },
-    [userId],
+    [userId, followChange],
   );
 
   function handleFollowChange(isFollowing: boolean) {
-    setFollowingInFollowLists(userId, isFollowing, clearedCount);
     setProfile(function (prev) {
       if (!prev) return prev;
       return { ...prev, is_following: isFollowing, follower_count: prev.follower_count + (isFollowing ? 1 : -1) };
@@ -51,7 +61,8 @@ export function UserProfilePage({ userId }: Props) {
     );
   }
 
-  if (error) {
+  // 読み直しの失敗では、今の表示を残す。
+  if (error && !profile) {
     return <p style={{ color: theme.colors.danger, padding: theme.spacing.md }}>{error}</p>;
   }
 

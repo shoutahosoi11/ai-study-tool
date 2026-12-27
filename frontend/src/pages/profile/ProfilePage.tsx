@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { getMe, updateQuestionSettings } from "../../api/users";
 import { signOutUser } from "../../api/auth";
@@ -6,6 +6,7 @@ import { DeleteAccountModal } from "./DeleteAccountModal";
 import { ProfileSummary } from "./ProfileSummary";
 import { Button } from "../../components/common/Button";
 import { Spinner } from "../../components/common/Spinner";
+import { useFollowListStore } from "../../hooks/useFollowListStore";
 import { theme } from "../../theme";
 import type { MeProfileResponse } from "../../types/user";
 
@@ -22,20 +23,39 @@ export function ProfilePage() {
   const [savingSettings, setSavingSettings] = useState(false);
   const [settingsMessage, setSettingsMessage] = useState("");
   const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const followChangeCount = useFollowListStore((state) => state.followChangeCount);
+  const hasShownSettings = useRef(false);
 
-  useEffect(function () {
-    getMe()
-      .then(function (res) {
-        setProfile(res);
-        setDefaultQuestionCount(resolveDefaultQuestionCount(res.default_question_count));
-      })
-      .catch(function () {
-        setError("プロフィールの取得に失敗しました");
-      })
-      .finally(function () {
-        setLoading(false);
-      });
-  }, []);
+  // 最初の読み込みと、フォローや解除が成功するたびの読み直し。
+  useEffect(
+    function () {
+      let ignore = false;
+      getMe()
+        .then(function (res) {
+          if (ignore) return;
+          // 読み直しでは人数だけ替えて、選んでいる途中の出題数は残す。
+          setProfile(function (current) {
+            return current
+              ? { ...current, follower_count: res.follower_count, following_count: res.following_count }
+              : res;
+          });
+          if (!hasShownSettings.current) {
+            hasShownSettings.current = true;
+            setDefaultQuestionCount(resolveDefaultQuestionCount(res.default_question_count));
+          }
+        })
+        .catch(function () {
+          if (!ignore) setError("プロフィールの取得に失敗しました");
+        })
+        .finally(function () {
+          if (!ignore) setLoading(false);
+        });
+      return function () {
+        ignore = true;
+      };
+    },
+    [followChangeCount],
+  );
 
   async function handleSignOut() {
     await signOutUser();
@@ -79,7 +99,8 @@ export function ProfilePage() {
     );
   }
 
-  if (error) {
+  // 読み直しの失敗では、今の表示を残す。
+  if (error && !profile) {
     return <p style={{ color: theme.colors.danger, padding: theme.spacing.md }}>{error}</p>;
   }
 

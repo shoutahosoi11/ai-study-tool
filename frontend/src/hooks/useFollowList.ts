@@ -16,10 +16,11 @@ export function useFollowList(listKey: string, userId: string, kind: FollowListK
     const thisLoad = ++latestLoad.current;
     setLoading(true);
     setError("");
+    const { followChangeCount } = useFollowListStore.getState();
     try {
       const page = await fetchFollowList(userId, kind, cursor);
       if (thisLoad !== latestLoad.current) return;
-      addFollowListPage(listKey, page);
+      addFollowListPage(listKey, page, followChangeCount);
     } catch (cause) {
       if (thisLoad !== latestLoad.current) return;
       // 400 は形の違うID。どちらのURLにも利用者がいない。

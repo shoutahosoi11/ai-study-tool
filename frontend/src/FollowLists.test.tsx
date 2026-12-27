@@ -797,3 +797,230 @@ describe("following and unfollowing inside a list", () => {
     expect(readRowButtons()).toEqual({ b: "フォローする" });
   });
 });
+
+describe("while a follow request is still running", () => {
+  // POST は answer か fail を呼ぶまで返さない。appliedAtOnce なら、サーバーへの反映は応答より先に終わる。
+  function holdPost(appliedAtOnce = false) {
+    const held = { answer: () => {}, fail: () => {} };
+    intercept = (request, apply) => {
+      if (!request.startsWith("post ")) return Promise.resolve(apply());
+      const applied = appliedAtOnce ? apply() : undefined;
+      return new Promise((resolve, reject) => {
+        held.answer = () => resolve(appliedAtOnce ? applied : apply());
+        held.fail = () => reject(httpError(500));
+      });
+    };
+    return held;
+  }
+
+  function findProfileButton() {
+    return container.querySelector<HTMLButtonElement>("main button");
+  }
+
+  async function pressFollowOnRowAndOpenProfile() {
+    follow("b", "me");
+    await openPage("/users/user-me/followers");
+    await click(findRowButton("b"));
+    await click(findLink("@b"));
+  }
+
+  it("cannot be pressed again on the profile or on the row until the response arrives", async () => {
+    holdPost();
+    await pressFollowOnRowAndOpenProfile();
+
+    expect(findProfileButton()?.disabled).toBe(true);
+    await goBack();
+    expect(findRowButton("b")?.disabled).toBe(true);
+  });
+
+  it("can be pressed again on the profile after the request fails", async () => {
+    const held = holdPost();
+    await pressFollowOnRowAndOpenProfile();
+
+    await act(async () => held.fail());
+
+    expect(findProfileButton()?.textContent).toBe("フォローする");
+    expect(findProfileButton()?.disabled).toBe(false);
+    expect(readCount("フォロワー")).toBe("0");
+  });
+
+  it("does not keep the next signed-in user's button disabled", async () => {
+    follow("b", "me");
+    holdPost();
+    await openPage("/users/user-me/followers");
+    await click(findRowButton("b"));
+
+    await act(async () => clearFollowLists());
+
+    expect(findRowButton("b")?.disabled).toBe(false);
+  });
+
+  // request に当たる要求のうち最初の1件は、その場で応答を作り、answer を呼ぶまで返さない。
+  function holdFirstAnswer(request: string, next = intercept) {
+    const held = { answer: () => {} };
+    let isHeld = false;
+    intercept = (sent, apply) => {
+      if (sent !== request || isHeld) return next(sent, apply);
+      isHeld = true;
+      const data = apply();
+      return new Promise((resolve) => {
+        held.answer = () => resolve(data);
+      });
+    };
+    return held;
+  }
+
+  it.each([
+    ["before", false],
+    ["after", true],
+  ])("shows the followed state and counts once when the profile was read %s the follow was applied", async (_when, appliedAtOnce) => {
+    const held = holdPost(appliedAtOnce);
+    await pressFollowOnRowAndOpenProfile();
+
+    await act(async () => held.answer());
+
+    expect(findProfileButton()?.textContent).toBe("フォロー中");
+    expect(findProfileButton()?.disabled).toBe(false);
+    expect(readCount("フォロワー")).toBe("1");
+  });
+
+  it("shows the followed state at once, before the profile is read again", async () => {
+    const held = holdPost();
+    await pressFollowOnRowAndOpenProfile();
+    holdFirstAnswer("get /users/user-b");
+
+    await act(async () => held.answer());
+
+    expect(findProfileButton()?.textContent).toBe("フォロー中");
+    expect(container.textContent).toContain("bio of b");
+  });
+
+  it("ignores a profile read that arrives after the newer one", async () => {
+    follow("b", "me");
+    const held = holdPost();
+    await openPage("/users/user-me/followers");
+    await click(findRowButton("b"));
+    const firstRead = holdFirstAnswer("get /users/user-b");
+    await click(findLink("@b"));
+
+    await act(async () => held.answer());
+    await act(async () => firstRead.answer());
+
+    expect(findProfileButton()?.textContent).toBe("フォロー中");
+    expect(readCount("フォロワー")).toBe("1");
+  });
+
+  it("keeps the profile on screen when reading it again fails", async () => {
+    const held = holdPost();
+    await pressFollowOnRowAndOpenProfile();
+    const postOnly = intercept;
+    intercept = (request, apply) =>
+      request === "get /users/user-b" ? Promise.reject(httpError(500)) : postOnly(request, apply);
+
+    await act(async () => held.answer());
+
+    expect(container.textContent).toContain("bio of b");
+    expect(findProfileButton()?.textContent).toBe("フォロー中");
+  });
+
+  it.each([
+    ["in order", false],
+    ["with the first read arriving last", true],
+  ])("counts the follow on my own profile opened meanwhile (%s)", async (_order, firstReadArrivesLast) => {
+    follow("b", "me");
+    const held = holdPost();
+    await openPage("/users/user-me/followers");
+    await click(findRowButton("b"));
+    const firstRead = firstReadArrivesLast ? holdFirstAnswer("get /users/me") : undefined;
+    await moveTo("/?tab=profile");
+
+    await act(async () => held.answer());
+    await act(async () => firstRead?.answer());
+
+    expect(readCount("フォロー")).toBe("1");
+  });
+
+  it("keeps the question count I am choosing when my profile is read again", async () => {
+    follow("b", "me");
+    const held = holdPost();
+    await openPage("/users/user-me/followers");
+    await click(findRowButton("b"));
+    await moveTo("/?tab=profile");
+    const select = container.querySelector("select")!;
+    await act(async () => {
+      select.value = "7";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+
+    await act(async () => held.answer());
+
+    expect(container.querySelector("select")?.value).toBe("7");
+    expect(readCount("フォロー")).toBe("1");
+  });
+
+  it("does not change the profile shown to the next signed-in user", async () => {
+    const held = holdPost(true);
+    await openPage("/users/user-b");
+    await click(findProfileButton());
+
+    await act(async () => clearFollowLists());
+    await act(async () => held.answer());
+
+    expect(findProfileButton()?.textContent).toBe("フォローする");
+    expect(readCount("フォロワー")).toBe("0");
+  });
+
+  it("returns the focus to the row's button after unfollowing", async () => {
+    follow("me", "b");
+    await openPage("/users/user-me/following");
+    const rowButton = findRowButton("b") as HTMLButtonElement;
+    rowButton.focus();
+
+    await click(rowButton);
+    await click(findButton("解除"));
+
+    expect(document.activeElement).toBe(rowButton);
+  });
+
+  it("shows the followed state on a first page asked for before the follow succeeded", async () => {
+    follow("b", "me");
+    follow("b", "a");
+    const held = holdPost();
+    await openPage("/users/user-me/followers");
+    await click(findRowButton("b"));
+    const staleList = holdFirstAnswer("get /users/user-a/followers");
+    await moveTo("/users/user-a/followers");
+
+    await act(async () => held.answer());
+    await act(async () => staleList.answer());
+
+    expect(readRowButtons()).toEqual({ b: "フォロー中" });
+  });
+
+  it("shows the followed state on a next page asked for before the follow succeeded", async () => {
+    followNumbered("a", 21);
+    const held = holdPost();
+    await openPage("/users/user-p01");
+    await click(findProfileButton());
+    await moveTo("/users/user-a/following");
+    const stalePage = holdFirstAnswer("get /users/user-a/following");
+    await click(findMoreButton());
+
+    await act(async () => held.answer());
+    await act(async () => stalePage.answer());
+
+    expect(findRowButton("p01")?.textContent).toBe("フォロー中");
+  });
+
+  it("shows what the server says on a list asked for after the follow succeeded", async () => {
+    follow("b", "me");
+    follow("b", "a");
+    await openPage("/users/user-me/followers");
+    await click(findRowButton("b"));
+    unfollow("me", "b");
+
+    await moveTo("/users/user-a/followers");
+
+    expect(readRowButtons()).toEqual({ b: "フォローする" });
+  });
+});

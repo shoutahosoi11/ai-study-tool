@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { apiClient } from "./api/client";
+import { clearFollowLists } from "./hooks/useFollowListStore";
 
 vi.mock("./api/auth", () => ({
   getIdToken: vi.fn(async () => null),
@@ -147,6 +148,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  clearFollowLists();
   apiClient.defaults.adapter = originalAdapter;
   vi.unstubAllGlobals();
 });

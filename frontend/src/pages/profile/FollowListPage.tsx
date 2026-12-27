@@ -5,7 +5,6 @@ import { FollowButton } from "../../components/common/FollowButton";
 import { EmptyState } from "../../components/timeline/EmptyState";
 import { LoadingState } from "../../components/timeline/LoadingState";
 import { useFollowList } from "../../hooks/useFollowList";
-import { setFollowingInFollowLists, useFollowListStore } from "../../hooks/useFollowListStore";
 import { theme } from "../../theme";
 import type { FollowListKind, FollowListUser } from "../../types/user";
 
@@ -57,7 +56,6 @@ export function FollowListPage({ listKey, userId, kind }: Props) {
 
 function FollowListRow({ user }: { user: FollowListUser }) {
   const displayName = user.display_name || user.username;
-  const clearedCount = useFollowListStore((state) => state.clearedCount);
 
   return (
     <li style={{ display: "flex", alignItems: "center", gap: theme.spacing.md }}>
@@ -76,15 +74,10 @@ function FollowListRow({ user }: { user: FollowListUser }) {
         <strong>{displayName}</strong>
         <span style={{ color: theme.colors.secondary, fontSize: theme.fontSize.sm }}>@{user.username}</span>
       </Link>
-      {/* 幅を固定して、ボタンの文言や失敗の文言で名前の折り返しと行の高さが変わらないようにする。 */}
+      {/* 幅だけを固定する。どの文言でもボタンは1行で、名前の折り返し方も変わらない。失敗の文言が出た行は高くなる。 */}
       {!user.is_me && (
-        <div style={{ display: "grid", justifyItems: "end", flex: "0 0 8rem", marginLeft: "auto" }}>
-          <FollowButton
-            userId={user.id}
-            userName={displayName}
-            isFollowing={user.is_following}
-            onChange={(isFollowing) => setFollowingInFollowLists(user.id, isFollowing, clearedCount)}
-          />
+        <div style={{ display: "grid", justifyItems: "end", flex: "0 0 9rem", marginLeft: "auto" }}>
+          <FollowButton userId={user.id} userName={displayName} isFollowing={user.is_following} />
         </div>
       )}
     </li>

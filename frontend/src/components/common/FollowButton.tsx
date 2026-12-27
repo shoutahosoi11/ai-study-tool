@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { followUser, unfollowUser } from "../../api/users";
+import { finishFollowRequest, startFollowRequest, useFollowListStore } from "../../hooks/useFollowListStore";
 import { theme } from "../../theme";
 import { Button } from "./Button";
 import { UnfollowConfirmModal } from "./UnfollowConfirmModal";
@@ -8,28 +9,27 @@ type Props = {
   userId: string;
   userName: string;
   isFollowing: boolean;
-  // フォローや解除がサーバーで成功した後にだけ呼ぶ。
-  onChange: (isFollowing: boolean) => void;
+  // フォローや解除がサーバーで成功した後にだけ呼ぶ。一覧の行はストアがそろえるので、行では渡さない。
+  onChange?: (isFollowing: boolean) => void;
 };
 
 export function FollowButton({ userId, userName, isFollowing, onChange }: Props) {
   // null なら確認は閉じている。閉じたときにこのボタンへフォーカスを戻す。
   const [confirmOpener, setConfirmOpener] = useState<HTMLButtonElement | null>(null);
   const buttonAreaRef = useRef<HTMLDivElement>(null);
-  const [busy, setBusy] = useState(false);
+  const busy = useFollowListStore((state) => Boolean(state.pendingUserIds[userId]));
   const [error, setError] = useState("");
 
   async function sendFollowChange(nextIsFollowing: boolean) {
     setError("");
-    setBusy(true);
+    const clearedCount = startFollowRequest(userId);
     try {
       await (nextIsFollowing ? followUser(userId) : unfollowUser(userId));
-      onChange(nextIsFollowing);
+      if (finishFollowRequest(userId, clearedCount, nextIsFollowing)) onChange?.(nextIsFollowing);
       setConfirmOpener(null);
     } catch {
+      finishFollowRequest(userId, clearedCount);
       setError("フォローの更新に失敗しました");
-    } finally {
-      setBusy(false);
     }
   }
 
