@@ -17,7 +17,9 @@ export function UserProfilePage({ userId }: Props) {
   const [profile, setProfile] = useState<UserProfileResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const followChange = useFollowListStore((state) => state.followChanges[userId]);
+  // URL のIDは大文字のこともある。フォローの状態は、一覧の行と同じサーバーのIDでそろえる。
+  const serverUserId = profile?.id ?? userId;
+  const followChange = useFollowListStore((state) => state.followChanges[serverUserId]);
 
   useEffect(
     function () {
@@ -80,7 +82,7 @@ export function UserProfilePage({ userId }: Props) {
         <div style={{ display: "flex", flexDirection: "column", gap: theme.spacing.lg }}>
           <ProfileSummary profile={profile} />
           <FollowButton
-            userId={userId}
+            userId={serverUserId}
             userName={profile.display_name || profile.username}
             isFollowing={profile.is_following}
             onChange={handleFollowChange}

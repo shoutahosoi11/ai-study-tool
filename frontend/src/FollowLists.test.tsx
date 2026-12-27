@@ -200,7 +200,8 @@ beforeEach(() => {
     const url = config.url ?? "";
     const request = `${config.method ?? "get"} ${url}`;
     requests.push(request);
-    const data = await intercept(request, () => respond(config.method ?? "get", url, config.params));
+    // サーバーは、大文字のIDでも同じ人として答え、応答のIDは小文字で返す。
+    const data = await intercept(request, () => respond(config.method ?? "get", url.toLowerCase(), config.params));
     return { data, status: 200, statusText: "OK", headers: {}, config };
   };
   container = document.createElement("div");
@@ -795,6 +796,35 @@ describe("following and unfollowing inside a list", () => {
     await act(async () => answer());
 
     expect(readRowButtons()).toEqual({ b: "フォローする" });
+  });
+});
+
+describe("a profile opened with an upper case id", () => {
+  async function openListAndUpperCaseProfile() {
+    follow("b", "a");
+    await openPage("/users/user-a/followers");
+    await moveTo("/users/USER-B");
+  }
+
+  it("shows the follow on the row of the remembered list", async () => {
+    await openListAndUpperCaseProfile();
+
+    await click(findButton("フォローする"));
+    expect(findButton("フォロー中")).toBeDefined();
+    await goBack();
+
+    expect(readRowButtons()).toEqual({ b: "フォロー中" });
+  });
+
+  it("keeps the row's button disabled while the request from the profile is running", async () => {
+    await openListAndUpperCaseProfile();
+    intercept = (request, apply) =>
+      request.startsWith("post ") ? new Promise(() => {}) : Promise.resolve(apply());
+
+    await click(findButton("フォローする"));
+    await goBack();
+
+    expect(findRowButton("b")?.disabled).toBe(true);
   });
 });
 
