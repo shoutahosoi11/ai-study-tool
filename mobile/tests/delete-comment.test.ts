@@ -64,12 +64,10 @@ afterEach(async () => {
   await act(() => renderer.unmount())
 })
 
-async function openPostDetail(currentUserID: string) {
-  await act(async () => {
-    renderer = create(
-      createElement(TimelinePostDetailModal, {
-        visible: true,
-        post,
+function postDetail(currentUserID: string, shownPost: TimelinePost | null) {
+  return createElement(TimelinePostDetailModal, {
+        visible: shownPost !== null,
+        post: shownPost,
         currentUserID,
         solving: false,
         questionError: '',
@@ -84,8 +82,18 @@ async function openPostDetail(currentUserID: string) {
         onRepost: () => {},
         onCommentCreated: () => {},
         onCommentDeleted,
-      })
-    )
+  })
+}
+
+async function openPostDetail(currentUserID: string) {
+  await act(async () => {
+    renderer = create(postDetail(currentUserID, post))
+  })
+}
+
+async function showPost(shownPost: TimelinePost | null) {
+  await act(async () => {
+    renderer.update(postDetail('user-me', shownPost))
   })
 }
 
@@ -143,8 +151,8 @@ async function press(button: ReactTestInstance) {
   })
 }
 
-async function pressAlertButton(text: string) {
-  const buttons = jest.mocked(Alert.alert).mock.calls[0][2] ?? []
+async function pressAlertButton(text: string, alertIndex = 0) {
+  const buttons = jest.mocked(Alert.alert).mock.calls[alertIndex][2] ?? []
   const button = buttons.find((item) => item.text === text)
   expect(button).toBeDefined()
   await act(async () => {
@@ -249,4 +257,160 @@ test('M6: disables the delete button and sends only once while waiting', async (
 
   await act(async () => answer())
   expect(findCommentCard('自分のコメント')).toBeUndefined()
+})
+
+// Holds the replies to matching requests until the returned function for each one is called.
+function holdReplies(isHeld: (config: InternalAxiosRequestConfig) => boolean) {
+  const releases: (() => Promise<void>)[] = []
+  const answerNow = mockNetwork.getMockImplementation()!
+  mockNetwork.mockImplementation(async (config) => {
+    if (isHeld(config)) {
+      // The reply is fixed when the request arrives, as on a server.
+      const reply = answerNow(config)
+      // A failed reply waits too, so it must not count as unhandled until then.
+      reply.catch(() => {})
+      await new Promise<void>((resolve) => {
+        releases.push(() => act(async () => resolve()))
+      })
+      return reply
+    }
+    return answerNow(config)
+  })
+  return releases
+}
+
+test('M7: sends once when two confirmations are accepted while the first delete is pending', async () => {
+  const releases = holdReplies((config) => config.method === 'delete')
+  await openPostDetail('user-me')
+  await press(findDeleteButton())
+  await press(findDeleteButton())
+
+  await pressAlertButton('削除', 0)
+  await pressAlertButton('削除', 1)
+  await releases[0]()
+
+  expect(deleteRequests()).toHaveLength(1)
+  expect(onCommentDeleted.mock.calls).toEqual([['post-1']])
+})
+
+test('M8: sends once when the second confirmation is accepted after the delete finished', async () => {
+  await openPostDetail('user-me')
+  await press(findDeleteButton())
+  await press(findDeleteButton())
+
+  await pressAlertButton('削除', 0)
+  await pressAlertButton('削除', 1)
+
+  expect(deleteRequests()).toHaveLength(1)
+  expect(onCommentDeleted.mock.calls).toEqual([['post-1']])
+})
+
+test('M9: can delete the same comment again after a failure', async () => {
+  const succeed = mockNetwork.getMockImplementation()!
+  failDeleteWith(failWith(500, 'failed to delete comment'))
+  await openPostDetail('user-me')
+  await press(findDeleteButton())
+  await pressAlertButton('削除', 0)
+  mockNetwork.mockImplementation(succeed)
+
+  await press(findDeleteButton())
+  await pressAlertButton('削除', 2)
+
+  expect(deleteRequests()).toHaveLength(2)
+  expect(findCommentCard('自分のコメント')).toBeUndefined()
+  expect(onCommentDeleted.mock.calls).toEqual([['post-1']])
+})
+
+const secondPost: TimelinePost = { ...post, id: 'post-2' }
+const secondComment: PostComment = { ...buildComment('comment-second', 'user-me', '二つ目の投稿のコメント'), post_id: 'post-2' }
+
+function listCommentsOfBothPosts() {
+  mockNetwork.mockImplementation(async (config) => ({
+    config,
+    status: 200,
+    statusText: 'OK',
+    headers: {},
+    data:
+      config.method === 'get'
+        ? { comments: config.url === '/posts/post-1/comments' ? [myComment] : [secondComment] }
+        : { status: 'deleted' },
+  }))
+}
+
+test('M10: ignores the comments of a post that was closed before they arrived', async () => {
+  listCommentsOfBothPosts()
+  const releases = holdReplies((config) => config.method === 'get')
+  await openPostDetail('user-me')
+  await showPost(null)
+  await showPost(secondPost)
+
+  await releases[1]()
+  await releases[0]()
+
+  expect(findCommentCard('二つ目の投稿のコメント')).toBeDefined()
+  expect(findCommentCard('自分のコメント')).toBeUndefined()
+})
+
+test.each([
+  ['succeeds', false],
+  ['fails', true],
+])('M11: an older list request that %s does not touch the newer loading state or error', async (_name, fails) => {
+  if (fails) {
+    failListOfFirstPost()
+  }
+  const releases = holdReplies((config) => config.method === 'get')
+  await openPostDetail('user-me')
+  await showPost(secondPost)
+
+  await releases[0]()
+
+  expect(textOf(renderer.root)).toContain('コメントを読み込み中')
+  expect(textOf(renderer.root)).not.toContain('コメントの取得に失敗しました')
+})
+
+function failListOfFirstPost() {
+  const succeed = mockNetwork.getMockImplementation()!
+  mockNetwork.mockImplementation((config) =>
+    config.url === '/posts/post-1/comments' ? failWith(500, 'コメントの取得に失敗しました')(config) : succeed(config)
+  )
+}
+
+test('M12: a list requested before a delete does not bring the comment back', async () => {
+  await openPostDetail('user-me')
+  // As App.tsx does: it replaces the post with the new count.
+  onCommentDeleted.mockImplementation(() => renderer.update(postDetail('user-me', { ...post, comment_count: 1 })))
+  const releases = holdReplies((config) => config.method === 'get')
+  await press(findDeleteButton())
+  // Requested while the comment still exists, for example after a like.
+  await showPost({ ...post, like_count: 1 })
+  // Lists requested from now on no longer contain it.
+  const answerBefore = mockNetwork.getMockImplementation()!
+  mockNetwork.mockImplementation(async (config) => {
+    const reply = await answerBefore(config)
+    return config.method === 'get' && releases.length > 1 ? { ...reply, data: { comments: [otherComment] } } : reply
+  })
+
+  await pressAlertButton('削除')
+  await releases[1]()
+  await releases[0]()
+
+  expect(findCommentCard('自分のコメント')).toBeUndefined()
+  expect(findCommentCard('他人のコメント')).toBeDefined()
+})
+
+test('M13: deletes on the post the comment belongs to when the next list failed', async () => {
+  await openPostDetail('user-me')
+  mockNetwork.mockImplementation(async (config) =>
+    config.method === 'get'
+      ? failWith(500, 'コメントの取得に失敗しました')(config)
+      : { config, status: 200, statusText: 'OK', headers: {}, data: { status: 'deleted' } }
+  )
+  // The comments of the first post stay on the screen.
+  await showPost(secondPost)
+
+  await press(findDeleteButton())
+  await pressAlertButton('削除')
+
+  expect(deleteRequests().map((config) => config.url)).toEqual(['/posts/post-1/comments/comment-mine'])
+  expect(onCommentDeleted.mock.calls).toEqual([['post-1']])
 })

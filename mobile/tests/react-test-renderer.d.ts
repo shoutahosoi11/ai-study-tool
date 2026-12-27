@@ -11,6 +11,7 @@ declare module 'react-test-renderer' {
 
   export type ReactTestRenderer = {
     root: ReactTestInstance
+    update: (element: ReactElement) => void
     unmount: () => void
   }
 
