@@ -547,6 +547,20 @@ describe("returning to a list", () => {
     expect(window.scrollY).toBe(1234);
   });
 
+  it("shows the next screen from the top when the menu is pressed, and still restores the list", async () => {
+    await openListOf40From45();
+    window.scrollTo(0, 1234);
+    intercept = async (request, apply) => (request === "get /posts/timeline" ? { posts: [] } : apply());
+
+    await click(container.querySelector('.left-sidebar__item[aria-label="ホーム"]'));
+
+    expect(currentPath()).toBe("/");
+    expect(window.scrollY).toBe(0);
+    await goBack();
+    expect(readRows()).toEqual(numberedNames(45, 6));
+    expect(window.scrollY).toBe(1234);
+  });
+
   it("reads again from the top when the count is pressed again", async () => {
     await openListOf40From45();
     window.scrollTo(0, 1234);

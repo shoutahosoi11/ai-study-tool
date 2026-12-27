@@ -54,6 +54,8 @@ export function useFollowList(listKey: string, userId: string, kind: FollowListK
     return function () {
       window.removeEventListener("popstate", keepScrollY);
       saveFollowListScroll(listKey, scrollYAtPopState ?? window.scrollY);
+      // popstate がないのは、押して次の画面へ進んだとき。移った先を先頭から見せる。
+      if (scrollYAtPopState === undefined) window.scrollTo(0, 0);
     };
   }, []);
 
