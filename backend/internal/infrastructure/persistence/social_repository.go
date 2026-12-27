@@ -247,3 +247,29 @@ func (r *socialRepository) withTx(ctx context.Context, fn func(tx *sql.Tx) error
 func parseSocialUUID(value string) (uuid.UUID, error) {
 	return uuid.Parse(value)
 }
+
+func (r *socialRepository) GetFollowStats(ctx context.Context, viewerID, userID string) (*domain.FollowStats, error) {
+	parsedViewerID, err := parseSocialUUID(viewerID)
+	if err != nil {
+		return nil, fmt.Errorf("social repo: parse viewer id: %w", err)
+	}
+
+	parsedUserID, err := parseSocialUUID(userID)
+	if err != nil {
+		return nil, fmt.Errorf("social repo: parse user id for follow stats: %w", err)
+	}
+
+	row, err := r.queries.GetFollowStats(ctx, sqlcgen.GetFollowStatsParams{
+		ViewerID: parsedViewerID,
+		UserID:   parsedUserID,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("social repo: follow stats query: %w", err)
+	}
+
+	return &domain.FollowStats{
+		FollowerCount:  row.FollowerCount,
+		FollowingCount: row.FollowingCount,
+		IsFollowing:    row.IsFollowing,
+	}, nil
+}

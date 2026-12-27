@@ -1,13 +1,18 @@
 import { apiClient } from "./client";
-import type { MeResponse } from "../types/user";
+import type { MeProfileResponse, MeResponse, UserProfileResponse } from "../types/user";
 
 export async function signUpBackendUser(username: string): Promise<MeResponse> {
   const res = await apiClient.post<MeResponse>("/users/signup", { username });
   return res.data;
 }
 
-export async function getMe(): Promise<MeResponse> {
-  const res = await apiClient.get<MeResponse>("/users/me");
+export async function getMe(): Promise<MeProfileResponse> {
+  const res = await apiClient.get<MeProfileResponse>("/users/me");
+  return res.data;
+}
+
+export async function getUser(userId: string): Promise<UserProfileResponse> {
+  const res = await apiClient.get<UserProfileResponse>(`/users/${encodeURIComponent(userId)}`);
   return res.data;
 }
 

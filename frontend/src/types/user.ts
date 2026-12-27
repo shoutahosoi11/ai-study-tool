@@ -1,6 +1,6 @@
 export type DefaultQuestionCount = number;
 
-export interface MeResponse {
+export interface PublicUserProfile {
   id: string;
   username: string;
   display_name: string;
@@ -10,6 +10,22 @@ export interface MeResponse {
   faculty?: string;
   grade?: number;
   country?: string;
+}
+
+export interface MeResponse extends PublicUserProfile {
   plan: string;
   default_question_count: DefaultQuestionCount;
 }
+
+export interface FollowCounts {
+  follower_count: number;
+  following_count: number;
+}
+
+export type MeProfileResponse = MeResponse & FollowCounts;
+
+export type UserProfileResponse = PublicUserProfile &
+  FollowCounts & {
+    is_following: boolean;
+    is_me: boolean;
+  };

@@ -17,4 +17,5 @@ type SocialRepository interface {
 	Unrepost(ctx context.Context, userID, postID string) error
 	CreateComment(ctx context.Context, comment *Comment) (*Comment, error)
 	ListComments(ctx context.Context, input ListCommentsInput) ([]*Comment, error)
+	GetFollowStats(ctx context.Context, viewerID, userID string) (*FollowStats, error)
 }

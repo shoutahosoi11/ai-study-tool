@@ -32,6 +32,34 @@ func (q *Queries) FollowUser(ctx context.Context, arg FollowUserParams) (int64, 
 	return result.RowsAffected()
 }
 
+const getFollowStats = `-- name: GetFollowStats :one
+SELECT
+    (SELECT COUNT(*) FROM follows AS followers WHERE followers.followee_id = $1) AS follower_count,
+    (SELECT COUNT(*) FROM follows AS followings WHERE followings.follower_id = $1) AS following_count,
+    EXISTS (
+        SELECT 1 FROM follows AS viewer_follow
+        WHERE viewer_follow.follower_id = $2 AND viewer_follow.followee_id = $1
+    ) AS is_following
+`
+
+type GetFollowStatsParams struct {
+	UserID   uuid.UUID `json:"user_id"`
+	ViewerID uuid.UUID `json:"viewer_id"`
+}
+
+type GetFollowStatsRow struct {
+	FollowerCount  int64 `json:"follower_count"`
+	FollowingCount int64 `json:"following_count"`
+	IsFollowing    bool  `json:"is_following"`
+}
+
+func (q *Queries) GetFollowStats(ctx context.Context, arg GetFollowStatsParams) (GetFollowStatsRow, error) {
+	row := q.db.QueryRowContext(ctx, getFollowStats, arg.UserID, arg.ViewerID)
+	var i GetFollowStatsRow
+	err := row.Scan(&i.FollowerCount, &i.FollowingCount, &i.IsFollowing)
+	return i, err
+}
+
 const listCommentsByPostID = `-- name: ListCommentsByPostID :many
 SELECT
     c.id,

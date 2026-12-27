@@ -76,3 +76,7 @@ func (u *SocialUsecase) ListComments(ctx context.Context, postID string, limit, 
 		Offset: offset,
 	})
 }
+
+func (u *SocialUsecase) GetFollowStats(ctx context.Context, viewerID, userID string) (*domain.FollowStats, error) {
+	return u.socialRepo.GetFollowStats(ctx, viewerID, userID)
+}

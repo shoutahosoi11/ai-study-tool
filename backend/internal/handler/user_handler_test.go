@@ -284,7 +284,7 @@ func TestGetMeReturnsUnauthorizedWithoutFirebaseUID(t *testing.T) {
 	rec := httptest.NewRecorder()
 	c := e.NewContext(req, rec)
 
-	handler := NewUserHandler(&stubUserUsecase{}, nil)
+	handler := NewUserHandler(&stubUserUsecase{}, nil, nil)
 
 	err := handler.GetMe(c)
 	if err == nil {
@@ -308,7 +308,7 @@ func TestGetUserReturnsBadRequestForInvalidUUID(t *testing.T) {
 	c.SetParamNames("id")
 	c.SetParamValues("not-a-uuid")
 
-	handler := NewUserHandler(&stubUserUsecase{}, nil)
+	handler := NewUserHandler(&stubUserUsecase{}, nil, nil)
 
 	err := handler.GetUser(c)
 	if err == nil {
@@ -338,7 +338,7 @@ func TestGetUserReturnsNotFoundWhenRepositoryMisses(t *testing.T) {
 			return nil, domain.ErrNotFound
 		},
 	}
-	handler := NewUserHandler(userUsecase, nil)
+	handler := NewUserHandler(userUsecase, nil, nil)
 
 	err := handler.GetUser(c)
 	if err == nil {
@@ -387,7 +387,7 @@ func TestUpdateProfileReturnsConflictWhenUsernameAlreadyExists(t *testing.T) {
 			return nil, domain.ErrAlreadyExists
 		},
 	}
-	handler := NewUserHandler(userUsecase, nil)
+	handler := NewUserHandler(userUsecase, nil, nil)
 
 	err := handler.UpdateProfile(c)
 	if err == nil {
@@ -412,6 +412,7 @@ func TestGetUserWritesPublicProfileResponse(t *testing.T) {
 	c := e.NewContext(req, rec)
 	c.SetParamNames("id")
 	c.SetParamValues(userID.String())
+	c.Set(middleware.ContextFirebaseUIDKey, "firebase-uid-1")
 
 	userUsecase := &stubUserUsecase{
 		getByID: func(ctx context.Context, id uuid.UUID) (*domain.User, error) {
@@ -425,8 +426,11 @@ func TestGetUserWritesPublicProfileResponse(t *testing.T) {
 				UpdatedAt:   now,
 			}, nil
 		},
+		getByFirebaseUID: func(ctx context.Context, firebaseUID string) (*domain.User, error) {
+			return &domain.User{ID: uuid.New(), FirebaseUID: firebaseUID}, nil
+		},
 	}
-	handler := NewUserHandler(userUsecase, nil)
+	handler := NewUserHandler(userUsecase, nil, &stubFollowStats{})
 
 	if err := handler.GetUser(c); err != nil {
 		t.Fatalf("unexpected error: %v", err)

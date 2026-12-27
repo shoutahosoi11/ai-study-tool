@@ -22,3 +22,12 @@ JOIN users u ON u.id = c.user_id
 WHERE c.post_id = $1
 ORDER BY c.created_at DESC
 LIMIT $2 OFFSET $3;
+
+-- name: GetFollowStats :one
+SELECT
+    (SELECT COUNT(*) FROM follows AS followers WHERE followers.followee_id = sqlc.arg(user_id)) AS follower_count,
+    (SELECT COUNT(*) FROM follows AS followings WHERE followings.follower_id = sqlc.arg(user_id)) AS following_count,
+    EXISTS (
+        SELECT 1 FROM follows AS viewer_follow
+        WHERE viewer_follow.follower_id = sqlc.arg(viewer_id) AND viewer_follow.followee_id = sqlc.arg(user_id)
+    ) AS is_following;

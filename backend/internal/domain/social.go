@@ -30,3 +30,10 @@ type Comment struct {
 	Content     string
 	CreatedAt   time.Time
 }
+
+// FollowStats is the follow information of one user as seen by a viewer.
+type FollowStats struct {
+	FollowerCount  int64
+	FollowingCount int64
+	IsFollowing    bool
+}

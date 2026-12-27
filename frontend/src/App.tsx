@@ -1,4 +1,4 @@
-import { BrowserRouter, Navigate, Route, Routes, useSearchParams } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useParams, useSearchParams } from "react-router-dom";
 import { ProtectedRoute } from "./components/common/ProtectedRoute";
 import { AppShell } from "./components/layout/AppShell";
 import { OnboardingGuide } from "./components/system/OnboardingGuide";
@@ -15,6 +15,7 @@ import { LoginPage } from "./pages/auth/LoginPage";
 import { SignupPage } from "./pages/auth/SignupPage";
 import { ExtensionConnectPage } from "./pages/extension/ExtensionConnectPage";
 import { ProfilePage } from "./pages/profile/ProfilePage";
+import { UserProfilePage } from "./pages/profile/UserProfilePage";
 import { QuestionPage } from "./pages/question/QuestionPage";
 import { TimelinePage } from "./pages/timeline/TimelinePage";
 
@@ -28,6 +29,17 @@ function MainPage() {
       {tab === "timeline" && <TimelinePage />}
       {tab === "question" && <QuestionPage />}
       {tab === "profile" && <ProfilePage />}
+    </AppShell>
+  );
+}
+
+function UserPage() {
+  const { id = "" } = useParams();
+
+  return (
+    <AppShell>
+      {/* 利用者が変わったら状態を作り直し、前の利用者への遅い応答を表示しない。 */}
+      <UserProfilePage key={id} userId={id} />
     </AppShell>
   );
 }
@@ -107,6 +119,14 @@ function App() {
           element={
             <ProtectedRoute>
               <MainPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/users/:id"
+          element={
+            <ProtectedRoute>
+              <UserPage />
             </ProtectedRoute>
           }
         />
