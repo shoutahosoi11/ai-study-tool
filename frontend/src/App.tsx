@@ -1,4 +1,4 @@
-import { BrowserRouter, Navigate, Route, Routes, useParams, useSearchParams } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { ProtectedRoute } from "./components/common/ProtectedRoute";
 import { AppShell } from "./components/layout/AppShell";
 import { OnboardingGuide } from "./components/system/OnboardingGuide";
@@ -14,10 +14,12 @@ import {
 import { LoginPage } from "./pages/auth/LoginPage";
 import { SignupPage } from "./pages/auth/SignupPage";
 import { ExtensionConnectPage } from "./pages/extension/ExtensionConnectPage";
+import { FollowListPage } from "./pages/profile/FollowListPage";
 import { ProfilePage } from "./pages/profile/ProfilePage";
 import { UserProfilePage } from "./pages/profile/UserProfilePage";
 import { QuestionPage } from "./pages/question/QuestionPage";
 import { TimelinePage } from "./pages/timeline/TimelinePage";
+import type { FollowListKind } from "./types/user";
 
 function MainPage() {
   const [searchParams] = useSearchParams();
@@ -40,6 +42,19 @@ function UserPage() {
     <AppShell>
       {/* 利用者が変わったら状態を作り直し、前の利用者への遅い応答を表示しない。 */}
       <UserProfilePage key={id} userId={id} />
+    </AppShell>
+  );
+}
+
+function UserFollowListPage({ kind }: { kind: FollowListKind }) {
+  const { id = "" } = useParams();
+  const location = useLocation();
+  const listKey = `${location.key}/${id}/${kind}`;
+
+  return (
+    <AppShell>
+      {/* 一覧が変わったら状態を作り直し、前の一覧への遅い応答を表示しない。 */}
+      <FollowListPage key={listKey} listKey={listKey} userId={id} kind={kind} />
     </AppShell>
   );
 }
@@ -127,6 +142,22 @@ function App() {
           element={
             <ProtectedRoute>
               <UserPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/users/:id/following"
+          element={
+            <ProtectedRoute>
+              <UserFollowListPage kind="following" />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/users/:id/followers"
+          element={
+            <ProtectedRoute>
+              <UserFollowListPage kind="followers" />
             </ProtectedRoute>
           }
         />

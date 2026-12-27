@@ -126,6 +126,156 @@ func (q *Queries) ListCommentsByPostID(ctx context.Context, arg ListCommentsByPo
 	return items, nil
 }
 
+const listFollowers = `-- name: ListFollowers :many
+SELECT
+    u.id,
+    u.username,
+    u.display_name,
+    u.avatar_url,
+    f.created_at AS followed_at,
+    EXISTS (
+        SELECT 1 FROM follows AS viewer_follow
+        WHERE viewer_follow.follower_id = $1 AND viewer_follow.followee_id = u.id
+    ) AS is_following
+FROM follows AS f
+JOIN users AS u ON u.id = f.follower_id
+WHERE f.followee_id = $2
+  AND (
+    $3::timestamptz IS NULL
+    OR (f.created_at, f.follower_id) < ($3::timestamptz, $4::uuid)
+  )
+ORDER BY f.created_at DESC, f.follower_id DESC
+LIMIT $5
+`
+
+type ListFollowersParams struct {
+	ViewerID        uuid.UUID     `json:"viewer_id"`
+	UserID          uuid.UUID     `json:"user_id"`
+	AfterFollowedAt sql.NullTime  `json:"after_followed_at"`
+	AfterUserID     uuid.NullUUID `json:"after_user_id"`
+	RowLimit        int32         `json:"row_limit"`
+}
+
+type ListFollowersRow struct {
+	ID          uuid.UUID      `json:"id"`
+	Username    string         `json:"username"`
+	DisplayName string         `json:"display_name"`
+	AvatarUrl   sql.NullString `json:"avatar_url"`
+	FollowedAt  time.Time      `json:"followed_at"`
+	IsFollowing bool           `json:"is_following"`
+}
+
+func (q *Queries) ListFollowers(ctx context.Context, arg ListFollowersParams) ([]ListFollowersRow, error) {
+	rows, err := q.db.QueryContext(ctx, listFollowers,
+		arg.ViewerID,
+		arg.UserID,
+		arg.AfterFollowedAt,
+		arg.AfterUserID,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFollowersRow{}
+	for rows.Next() {
+		var i ListFollowersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Username,
+			&i.DisplayName,
+			&i.AvatarUrl,
+			&i.FollowedAt,
+			&i.IsFollowing,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFollowing = `-- name: ListFollowing :many
+SELECT
+    u.id,
+    u.username,
+    u.display_name,
+    u.avatar_url,
+    f.created_at AS followed_at,
+    EXISTS (
+        SELECT 1 FROM follows AS viewer_follow
+        WHERE viewer_follow.follower_id = $1 AND viewer_follow.followee_id = u.id
+    ) AS is_following
+FROM follows AS f
+JOIN users AS u ON u.id = f.followee_id
+WHERE f.follower_id = $2
+  AND (
+    $3::timestamptz IS NULL
+    OR (f.created_at, f.followee_id) < ($3::timestamptz, $4::uuid)
+  )
+ORDER BY f.created_at DESC, f.followee_id DESC
+LIMIT $5
+`
+
+type ListFollowingParams struct {
+	ViewerID        uuid.UUID     `json:"viewer_id"`
+	UserID          uuid.UUID     `json:"user_id"`
+	AfterFollowedAt sql.NullTime  `json:"after_followed_at"`
+	AfterUserID     uuid.NullUUID `json:"after_user_id"`
+	RowLimit        int32         `json:"row_limit"`
+}
+
+type ListFollowingRow struct {
+	ID          uuid.UUID      `json:"id"`
+	Username    string         `json:"username"`
+	DisplayName string         `json:"display_name"`
+	AvatarUrl   sql.NullString `json:"avatar_url"`
+	FollowedAt  time.Time      `json:"followed_at"`
+	IsFollowing bool           `json:"is_following"`
+}
+
+func (q *Queries) ListFollowing(ctx context.Context, arg ListFollowingParams) ([]ListFollowingRow, error) {
+	rows, err := q.db.QueryContext(ctx, listFollowing,
+		arg.ViewerID,
+		arg.UserID,
+		arg.AfterFollowedAt,
+		arg.AfterUserID,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFollowingRow{}
+	for rows.Next() {
+		var i ListFollowingRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Username,
+			&i.DisplayName,
+			&i.AvatarUrl,
+			&i.FollowedAt,
+			&i.IsFollowing,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const unfollowUser = `-- name: UnfollowUser :execrows
 DELETE FROM follows
 WHERE follower_id = $1 AND followee_id = $2

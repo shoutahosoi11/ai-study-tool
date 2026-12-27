@@ -291,3 +291,79 @@ func (r *socialRepository) GetFollowStats(ctx context.Context, viewerID, userID 
 		IsFollowing:    row.IsFollowing,
 	}, nil
 }
+
+func (r *socialRepository) ListFollowing(ctx context.Context, input domain.ListFollowsInput) ([]*domain.FollowListUser, error) {
+	params, err := followListParams(input)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := r.queries.ListFollowing(ctx, params)
+	if err != nil {
+		return nil, fmt.Errorf("social repo: list following query: %w", err)
+	}
+
+	users := make([]*domain.FollowListUser, 0, len(rows))
+	for _, row := range rows {
+		users = append(users, toFollowListUser(row))
+	}
+
+	return users, nil
+}
+
+func (r *socialRepository) ListFollowers(ctx context.Context, input domain.ListFollowsInput) ([]*domain.FollowListUser, error) {
+	params, err := followListParams(input)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := r.queries.ListFollowers(ctx, sqlcgen.ListFollowersParams(params))
+	if err != nil {
+		return nil, fmt.Errorf("social repo: list followers query: %w", err)
+	}
+
+	users := make([]*domain.FollowListUser, 0, len(rows))
+	for _, row := range rows {
+		users = append(users, toFollowListUser(sqlcgen.ListFollowingRow(row)))
+	}
+
+	return users, nil
+}
+
+func followListParams(input domain.ListFollowsInput) (sqlcgen.ListFollowingParams, error) {
+	viewerID, err := parseSocialUUID(input.ViewerID)
+	if err != nil {
+		return sqlcgen.ListFollowingParams{}, fmt.Errorf("social repo: parse viewer id for follow list: %w", err)
+	}
+
+	userID, err := parseSocialUUID(input.UserID)
+	if err != nil {
+		return sqlcgen.ListFollowingParams{}, fmt.Errorf("social repo: parse user id for follow list: %w", err)
+	}
+
+	params := sqlcgen.ListFollowingParams{
+		ViewerID: viewerID,
+		UserID:   userID,
+		RowLimit: int32(input.Limit),
+	}
+	if input.After != nil {
+		afterUserID, err := parseSocialUUID(input.After.UserID)
+		if err != nil {
+			return sqlcgen.ListFollowingParams{}, fmt.Errorf("social repo: parse cursor user id for follow list: %w", err)
+		}
+		params.AfterFollowedAt = sql.NullTime{Time: input.After.FollowedAt, Valid: true}
+		params.AfterUserID = uuid.NullUUID{UUID: afterUserID, Valid: true}
+	}
+	return params, nil
+}
+
+func toFollowListUser(row sqlcgen.ListFollowingRow) *domain.FollowListUser {
+	return &domain.FollowListUser{
+		ID:          row.ID.String(),
+		Username:    row.Username,
+		DisplayName: row.DisplayName,
+		AvatarURL:   fromNullString(row.AvatarUrl),
+		IsFollowing: row.IsFollowing,
+		FollowedAt:  row.FollowedAt,
+	}
+}

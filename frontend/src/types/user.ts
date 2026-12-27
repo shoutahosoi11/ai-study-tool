@@ -29,3 +29,20 @@ export type UserProfileResponse = PublicUserProfile &
     is_following: boolean;
     is_me: boolean;
   };
+
+export type FollowListKind = "following" | "followers";
+
+export interface FollowListUser {
+  id: string;
+  username: string;
+  display_name: string;
+  avatar_url?: string;
+  is_following: boolean;
+  is_me: boolean;
+}
+
+export interface FollowListResponse {
+  users: FollowListUser[];
+  // 続きがあるときだけ入る。
+  next_cursor?: string;
+}

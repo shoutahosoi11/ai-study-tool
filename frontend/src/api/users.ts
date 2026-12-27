@@ -1,5 +1,11 @@
 import { apiClient } from "./client";
-import type { MeProfileResponse, MeResponse, UserProfileResponse } from "../types/user";
+import type {
+  FollowListKind,
+  FollowListResponse,
+  MeProfileResponse,
+  MeResponse,
+  UserProfileResponse,
+} from "../types/user";
 
 export async function signUpBackendUser(username: string): Promise<MeResponse> {
   const res = await apiClient.post<MeResponse>("/users/signup", { username });
@@ -22,6 +28,17 @@ export async function followUser(userId: string): Promise<void> {
 
 export async function unfollowUser(userId: string): Promise<void> {
   await apiClient.delete(`/users/${encodeURIComponent(userId)}/follow`);
+}
+
+export async function fetchFollowList(
+  userId: string,
+  kind: FollowListKind,
+  cursor?: string,
+): Promise<FollowListResponse> {
+  const res = await apiClient.get<FollowListResponse>(`/users/${encodeURIComponent(userId)}/${kind}`, {
+    params: { limit: 20, cursor },
+  });
+  return res.data;
 }
 
 export async function updateQuestionSettings(defaultQuestionCount: number): Promise<MeResponse> {

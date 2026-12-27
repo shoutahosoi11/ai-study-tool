@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { Avatar } from "../../components/common/Avatar";
 import { theme } from "../../theme";
 import type { FollowCounts, PublicUserProfile } from "../../types/user";
@@ -21,15 +22,18 @@ export function ProfileSummary({ profile }: Props) {
         <p style={{ margin: 0, fontSize: theme.fontSize.sm }}>{profile.bio}</p>
       )}
       <div style={{ display: "flex", gap: theme.spacing.xl }}>
-        <div>
-          <span style={{ fontWeight: 700 }}>{profile.following_count}</span>
-          <span style={{ color: theme.colors.secondary, fontSize: theme.fontSize.sm, marginLeft: theme.spacing.xs }}>フォロー</span>
-        </div>
-        <div>
-          <span style={{ fontWeight: 700 }}>{profile.follower_count}</span>
-          <span style={{ color: theme.colors.secondary, fontSize: theme.fontSize.sm, marginLeft: theme.spacing.xs }}>フォロワー</span>
-        </div>
+        <CountLink to={`/users/${profile.id}/following`} count={profile.following_count} label="フォロー" />
+        <CountLink to={`/users/${profile.id}/followers`} count={profile.follower_count} label="フォロワー" />
       </div>
     </>
+  );
+}
+
+function CountLink({ to, count, label }: { to: string; count: number; label: string }) {
+  return (
+    <Link to={to} style={{ color: "inherit", textDecoration: "none" }}>
+      <span style={{ fontWeight: 700 }}>{count}</span>
+      <span style={{ color: theme.colors.secondary, fontSize: theme.fontSize.sm, marginLeft: theme.spacing.xs }}>{label}</span>
+    </Link>
   );
 }

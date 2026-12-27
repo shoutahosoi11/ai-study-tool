@@ -159,6 +159,8 @@ func registerUserRoutes(api *echo.Group, container *di.Container, authMiddleware
 	users.GET("/me", container.UserHandler.GetMe, appmiddleware.RequireScope(domain.ExtensionScopeUserRead))
 	users.PUT("/me/question-settings", container.UserHandler.UpdateQuestionSettings, echomiddleware.BodyLimit(bodyLimitUserSmall), appmiddleware.RequireScope(domain.ExtensionScopeUserWrite))
 	users.GET("/:id", container.UserHandler.GetUser, appmiddleware.RequireScope(domain.ExtensionScopeUserRead))
+	users.GET("/:id/following", container.SocialHandler.ListFollowing, appmiddleware.RequireScope(domain.ExtensionScopeUserRead))
+	users.GET("/:id/followers", container.SocialHandler.ListFollowers, appmiddleware.RequireScope(domain.ExtensionScopeUserRead))
 	users.PUT("/me", container.UserHandler.UpdateProfile, echomiddleware.BodyLimit(bodyLimitUserProfile), appmiddleware.RequireScope(domain.ExtensionScopeUserWrite))
 	// 退会はWeb/Mobileのみ許可し、直近5分以内の再認証を要求する。
 	users.DELETE("/me", container.UserHandler.DeleteMe,

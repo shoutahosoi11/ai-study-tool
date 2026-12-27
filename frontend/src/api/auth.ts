@@ -13,6 +13,7 @@ import {
   reauthenticateWithPopup,
   type User,
 } from 'firebase/auth'
+import { clearFollowLists } from '../hooks/useFollowListStore'
 
 const apiBaseURL = import.meta.env.VITE_API_BASE_URL || '/api/v1'
 const csrfCookieName = 'csrf_token'
@@ -183,6 +184,8 @@ function startWebSessionSync() {
   webSessionSyncStarted = true
 
   onAuthStateChanged(auth, function (user) {
+    // 利用者が変わったら、前の利用者で読み込んだ一覧を残さない。
+    clearFollowLists()
     if (!user) {
       resetWebSessionState()
       return

@@ -29,6 +29,8 @@ type SocialUsecase interface {
 	Unrepost(ctx context.Context, userID, postID string) error
 	CreateComment(ctx context.Context, comment *domain.Comment) (*domain.Comment, error)
 	ListComments(ctx context.Context, postID string, limit, offset int) ([]*domain.Comment, error)
+	ListFollowing(ctx context.Context, viewerID, userID, cursor string, limit int) (*domain.FollowListPage, error)
+	ListFollowers(ctx context.Context, viewerID, userID, cursor string, limit int) (*domain.FollowListPage, error)
 }
 
 type SocialPostUsecase interface {
@@ -108,6 +110,53 @@ func (h *SocialHandler) Unfollow(c echo.Context) error {
 		return h.socialError(err)
 	}
 	return c.JSON(http.StatusOK, map[string]string{"status": "unfollowed"})
+}
+
+func (h *SocialHandler) ListFollowing(c echo.Context) error {
+	return h.respondFollowList(c, h.socialUsecase.ListFollowing)
+}
+
+func (h *SocialHandler) ListFollowers(c echo.Context) error {
+	return h.respondFollowList(c, h.socialUsecase.ListFollowers)
+}
+
+func (h *SocialHandler) respondFollowList(
+	c echo.Context,
+	listFollows func(ctx context.Context, viewerID, userID, cursor string, limit int) (*domain.FollowListPage, error),
+) error {
+	viewerID, err := h.currentUserID(c)
+	if err != nil {
+		return err
+	}
+	userID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid user id")
+	}
+	// いない人の一覧を、0人の一覧と区別する。
+	if _, err := h.userUsecase.GetByID(c.Request().Context(), userID); err != nil {
+		return h.socialError(err)
+	}
+
+	limit, _ := strconv.Atoi(c.QueryParam("limit"))
+
+	page, err := listFollows(c.Request().Context(), viewerID, userID.String(), c.QueryParam("cursor"), limit)
+	if err != nil {
+		return h.socialError(err)
+	}
+
+	users := make([]dto.FollowListUserResponse, 0, len(page.Users))
+	for _, user := range page.Users {
+		users = append(users, dto.FollowListUserResponse{
+			ID:          user.ID,
+			Username:    user.Username,
+			DisplayName: user.DisplayName,
+			AvatarURL:   user.AvatarURL,
+			IsFollowing: user.IsFollowing,
+			IsMe:        user.ID == viewerID,
+		})
+	}
+
+	return c.JSON(http.StatusOK, dto.FollowListResponse{Users: users, NextCursor: page.NextCursor})
 }
 
 func (h *SocialHandler) Like(c echo.Context) error {
