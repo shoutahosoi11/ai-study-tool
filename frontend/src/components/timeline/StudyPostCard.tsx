@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { RefObject } from "react";
 import {
   createPostComment,
   fetchPostQuestions,
@@ -19,6 +20,8 @@ import type { PostComment, TimelinePost } from "../../types/post";
 import { QuestionQuizSessionModal } from "../../pages/question/QuestionQuizSessionModal";
 
 type Props = { post: TimelinePost };
+
+type DeleteTarget = { comment: PostComment; openButton: HTMLElement };
 
 function formatDate(dateStr: string): string {
   const date = new Date(dateStr);
@@ -70,7 +73,8 @@ export function StudyPostCard({ post }: Props) {
   const [repostBusy, setRepostBusy] = useState(false);
   const [actionError, setActionError] = useState("");
   const [currentUserId, setCurrentUserId] = useState("");
-  const [commentToDelete, setCommentToDelete] = useState<PostComment | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
+  const detailRef = useRef<HTMLDivElement>(null);
 
   const hasQuestionCard = post.type === "question" && post.question_count > 0;
 
@@ -128,14 +132,23 @@ export function StudyPostCard({ post }: Props) {
       if (!detailOpen) {
         return;
       }
+      // An answer for an earlier open must not replace the newer one.
+      let ignore = false;
       getMe()
         .then(function (me) {
-          setCurrentUserId(me.id);
+          if (!ignore) {
+            setCurrentUserId(me.id);
+          }
         })
         .catch(function () {
           // Without my id no delete button is shown; reading and posting still work.
-          setCurrentUserId("");
+          if (!ignore) {
+            setCurrentUserId("");
+          }
         });
+      return function () {
+        ignore = true;
+      };
     },
     [detailOpen]
   );
@@ -175,7 +188,14 @@ export function StudyPostCard({ post }: Props) {
     setCommentCount(function (prev) {
       return Math.max(prev - 1, 0);
     });
-    setCommentToDelete(null);
+    setDeleteTarget(null);
+  }
+
+  function requestDeleteComment(target: DeleteTarget) {
+    // The open confirmation keeps its comment.
+    setDeleteTarget(function (current) {
+      return current ?? target;
+    });
   }
 
   async function handleToggleLike() {
@@ -313,7 +333,8 @@ export function StudyPostCard({ post }: Props) {
           commentsError={commentsError}
           comments={comments}
           currentUserId={currentUserId}
-          onRequestDeleteComment={setCommentToDelete}
+          containerRef={detailRef}
+          onRequestDeleteComment={requestDeleteComment}
           commentDraft={commentDraft}
           onChangeCommentDraft={setCommentDraft}
           commentSubmitting={commentSubmitting}
@@ -323,15 +344,17 @@ export function StudyPostCard({ post }: Props) {
         />
       )}
 
-      {commentToDelete && (
+      {deleteTarget && (
         <DeleteCommentModal
           postId={post.id}
-          commentId={commentToDelete.id}
+          commentId={deleteTarget.comment.id}
+          openButton={deleteTarget.openButton}
+          backgroundRef={detailRef}
           onDeleted={function () {
-            removeDeletedComment(commentToDelete.id);
+            removeDeletedComment(deleteTarget.comment.id);
           }}
           onClose={function () {
-            setCommentToDelete(null);
+            setDeleteTarget(null);
           }}
         />
       )}
@@ -398,6 +421,7 @@ function PostDetailModal({
   commentsError,
   comments,
   currentUserId,
+  containerRef,
   onRequestDeleteComment,
   commentDraft,
   onChangeCommentDraft,
@@ -425,7 +449,8 @@ function PostDetailModal({
   commentsError: string;
   comments: PostComment[];
   currentUserId: string;
-  onRequestDeleteComment: (comment: PostComment) => void;
+  containerRef: RefObject<HTMLDivElement>;
+  onRequestDeleteComment: (target: DeleteTarget) => void;
   commentDraft: string;
   onChangeCommentDraft: (value: string) => void;
   commentSubmitting: boolean;
@@ -452,7 +477,10 @@ function PostDetailModal({
       }}
     >
       <div
+        ref={containerRef}
+        tabIndex={-1}
         style={{
+          outline: "none",
           width: "100%",
           maxWidth: "760px",
           maxHeight: "88vh",
@@ -603,8 +631,8 @@ function PostDetailModal({
                       <div style={{ display: "flex", justifyContent: "flex-end" }}>
                         <Button
                           variant="ghost"
-                          onClick={function () {
-                            onRequestDeleteComment(comment);
+                          onClick={function (event) {
+                            onRequestDeleteComment({ comment, openButton: event.currentTarget });
                           }}
                         >
                           削除

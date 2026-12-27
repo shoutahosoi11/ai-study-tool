@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { KeyboardEvent, RefObject } from "react";
 import { getApiErrorMessage, getApiErrorStatus } from "../../api/errors";
 import { deletePostComment } from "../../api/posts";
 import { Button } from "../common/Button";
@@ -7,15 +8,71 @@ import { theme } from "../../theme";
 type DeleteCommentModalProps = {
   postId: string;
   commentId: string;
+  openButton: HTMLElement;
+  backgroundRef: RefObject<HTMLElement>;
   onClose: () => void;
   onDeleted: () => void;
 };
 
-export function DeleteCommentModal({ postId, commentId, onClose, onDeleted }: DeleteCommentModalProps) {
+export function DeleteCommentModal({
+  postId,
+  commentId,
+  openButton,
+  backgroundRef,
+  onClose,
+  onDeleted,
+}: DeleteCommentModalProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const dialogRef = useRef<HTMLDivElement>(null);
+
+  // In the order of the screen: cancel, then delete. Empty while deleting.
+  function getEnabledButtons() {
+    return Array.from(dialogRef.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []);
+  }
+
+  useEffect(
+    function () {
+      const background = backgroundRef.current;
+      // React 18 has no inert prop.
+      background?.setAttribute("inert", "");
+      getEnabledButtons()[0]?.focus();
+      return function () {
+        // inert has to go first: nothing inside an inert element can take the focus.
+        background?.removeAttribute("inert");
+        if (openButton.isConnected) {
+          openButton.focus();
+        } else {
+          background?.focus();
+        }
+      };
+    },
+    [backgroundRef, openButton]
+  );
+
+  useEffect(
+    function () {
+      if (error) {
+        getEnabledButtons()[1]?.focus();
+      }
+    },
+    [error]
+  );
+
+  function keepTabInside(event: KeyboardEvent) {
+    if (event.key !== "Tab") {
+      return;
+    }
+    event.preventDefault();
+    const buttons = getEnabledButtons();
+    const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    const next = current + (event.shiftKey ? -1 : 1);
+    buttons[(next + buttons.length) % buttons.length]?.focus();
+  }
 
   async function handleDelete() {
+    // Both buttons are about to be disabled, which would drop the focus to the page behind.
+    dialogRef.current?.focus();
     setError("");
     setBusy(true);
     try {
@@ -34,6 +91,9 @@ export function DeleteCommentModal({ postId, commentId, onClose, onDeleted }: De
 
   return (
     <div
+      ref={dialogRef}
+      tabIndex={-1}
+      onKeyDown={keepTabInside}
       role="dialog"
       aria-modal="true"
       aria-labelledby="delete-comment-title"
@@ -47,6 +107,7 @@ export function DeleteCommentModal({ postId, commentId, onClose, onDeleted }: De
         padding: theme.spacing.md,
         // above the post detail modal (230)
         zIndex: 240,
+        outline: "none",
       }}
       onClick={function (event) {
         if (event.target === event.currentTarget && !busy) onClose();
@@ -76,7 +137,7 @@ export function DeleteCommentModal({ postId, commentId, onClose, onDeleted }: De
         </p>
 
         {error && (
-          <p style={{ margin: 0, fontSize: theme.fontSize.xs, color: theme.colors.danger }}>
+          <p role="alert" style={{ margin: 0, fontSize: theme.fontSize.xs, color: theme.colors.danger }}>
             {error}
           </p>
         )}

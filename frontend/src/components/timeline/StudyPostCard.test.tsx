@@ -57,6 +57,7 @@ let deleteRequests: string[];
 // Replies to DELETE requests, in order. Success once these run out.
 let deleteReplies: (Reply | "network-error")[];
 let deleteGate: Promise<void> | undefined;
+let listedComments: PostComment[];
 
 function respond(config: InternalAxiosRequestConfig, { status, data }: Reply): AxiosResponse {
   const response = { status, data, statusText: "", headers: {}, config };
@@ -71,14 +72,14 @@ beforeEach(() => {
   deleteRequests = [];
   deleteReplies = [];
   deleteGate = undefined;
+  listedComments = [commentBy("mine", "me", "my comment"), commentBy("theirs", "other", "their comment")];
   apiClient.defaults.adapter = async (config) => {
     const request = `${config.method} ${config.url}`;
     if (request === "get /users/me") {
       return respond(config, getMeReplies.shift() ?? { status: 200, data: { id: "me" } });
     }
     if (request === "get /posts/post-1/comments") {
-      const comments = [commentBy("mine", "me", "my comment"), commentBy("theirs", "other", "their comment")];
-      return respond(config, { status: 200, data: { comments, limit: 20, offset: 0 } });
+      return respond(config, { status: 200, data: { comments: listedComments, limit: 20, offset: 0 } });
     }
     if (config.method === "delete") {
       deleteRequests.push(config.url ?? "");
@@ -128,6 +129,18 @@ function commentBox(content: string): Element | undefined {
 
 function getDialog() {
   return container.querySelector('[role="dialog"]');
+}
+
+// jsdom does not move focus on Tab, so only the dialog's own key handling can.
+async function pressTab(shiftKey = false) {
+  await act(async () => {
+    const event = new KeyboardEvent("keydown", { key: "Tab", shiftKey, bubbles: true, cancelable: true });
+    document.activeElement!.dispatchEvent(event);
+  });
+}
+
+function findInertElement() {
+  return container.querySelector("[inert]");
 }
 
 function holdDeleteReplies() {
@@ -202,7 +215,7 @@ describe("StudyPostCard comment deletion", () => {
 
   it.each([
     ["404 post not found", { status: 404, data: { message: "post not found" } }],
-    ["403", { status: 403, data: { message: "forbidden" } }],
+    ["403", { status: 403, data: { message: "only your own comment can be deleted" } }],
     ["500", { status: 500, data: { message: "internal server error" } }],
     ["network error", "network-error" as const],
   ])("W5: shows the error inside the confirmation and keeps the list (%s)", async (_name, reply) => {
@@ -266,5 +279,92 @@ describe("StudyPostCard comment deletion", () => {
 
     expect(findButton(commentBox("my comment")!, "削除")).toBeDefined();
     expect(findButton(commentBox("their comment")!, "削除")).toBeUndefined();
+  });
+
+  it("W9: focuses cancel and makes the post detail inert while the confirmation is open", async () => {
+    await openDetail();
+
+    await click(getButton(commentBox("my comment")!, "削除"));
+
+    expect(document.activeElement).toBe(getButton(getDialog()!, "キャンセル"));
+    expect(findInertElement()?.textContent).toContain("投稿の詳細");
+    expect(findInertElement()?.contains(getDialog())).toBe(false);
+  });
+
+  it("W10: keeps Tab and Shift+Tab inside the confirmation", async () => {
+    await openDetail();
+    await click(getButton(commentBox("my comment")!, "削除"));
+    const cancelButton = getButton(getDialog()!, "キャンセル");
+    const deleteButton = getButton(getDialog()!, "削除");
+
+    await pressTab();
+    expect(document.activeElement).toBe(deleteButton);
+    await pressTab();
+    expect(document.activeElement).toBe(cancelButton);
+    await pressTab(true);
+    expect(document.activeElement).toBe(deleteButton);
+    await pressTab(true);
+    expect(document.activeElement).toBe(cancelButton);
+  });
+
+  it("W11: keeps the first comment as the target while the confirmation is open", async () => {
+    listedComments = [commentBy("mine", "me", "my comment"), commentBy("mine-2", "me", "my second comment")];
+    await openDetail();
+    await click(getButton(commentBox("my comment")!, "削除"));
+
+    await click(getButton(commentBox("my second comment")!, "削除"));
+    await click(getButton(getDialog()!, "削除"));
+
+    expect(deleteRequests).toEqual(["/posts/post-1/comments/mine"]);
+    expect(commentBox("my second comment")).toBeDefined();
+  });
+
+  it("W12: holds the focus on the confirmation while deleting", async () => {
+    await openDetail();
+    await click(getButton(commentBox("my comment")!, "削除"));
+    const releaseReply = holdDeleteReplies();
+    await pressTab();
+
+    await click(document.activeElement!);
+
+    expect(document.activeElement).toBe(getDialog());
+    await pressTab();
+    expect(document.activeElement).toBe(getDialog());
+    await pressTab(true);
+    expect(document.activeElement).toBe(getDialog());
+    await releaseReply();
+  });
+
+  it("W13: announces the error and returns the focus to delete", async () => {
+    deleteReplies = [{ status: 500, data: { message: "internal server error" } }];
+    await openDetail();
+
+    await confirmDelete();
+
+    expect(getDialog()?.querySelector('[role="alert"]')?.textContent).toBe(DELETE_ERROR);
+    expect(document.activeElement).toBe(getButton(getDialog()!, "削除"));
+  });
+
+  it("W14: returns the focus to the button that opened the confirmation on cancel", async () => {
+    await openDetail();
+    const openerButton = getButton(commentBox("my comment")!, "削除");
+    await click(openerButton);
+
+    await click(getButton(getDialog()!, "キャンセル"));
+
+    expect(findInertElement()).toBeNull();
+    expect(document.activeElement).toBe(openerButton);
+  });
+
+  it("W15: moves the focus to the post detail after a delete", async () => {
+    await openDetail();
+    await click(getButton(commentBox("my comment")!, "削除"));
+    const postDetail = findInertElement();
+
+    await click(getButton(getDialog()!, "削除"));
+
+    expect(postDetail).not.toBeNull();
+    expect(findInertElement()).toBeNull();
+    expect(document.activeElement).toBe(postDetail);
   });
 });

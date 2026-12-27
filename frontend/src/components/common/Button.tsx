@@ -1,11 +1,11 @@
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties, MouseEvent, ReactNode } from "react";
 import { theme } from "../../theme";
 
 type ButtonProps = {
   variant?: "primary" | "outline" | "ghost" | "danger" | "dangerOutline";
   loading?: boolean;
   disabled?: boolean;
-  onClick?: () => void;
+  onClick?: (event: MouseEvent<HTMLButtonElement>) => void;
   type?: "button" | "submit" | "reset";
   children: ReactNode;
   fullWidth?: boolean;
