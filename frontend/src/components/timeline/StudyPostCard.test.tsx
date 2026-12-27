@@ -155,8 +155,8 @@ function holdDeleteReplies() {
     });
 }
 
-async function openDetail() {
-  await act(async () => root.render(<StudyPostCard post={post} />));
+async function openDetail(shownPost = post) {
+  await act(async () => root.render(<StudyPostCard post={shownPost} />));
   await click(getButton(container, "Author の投稿詳細を開く"));
 }
 
@@ -366,5 +366,14 @@ describe("StudyPostCard comment deletion", () => {
     expect(postDetail).not.toBeNull();
     expect(findInertElement()).toBeNull();
     expect(document.activeElement).toBe(postDetail);
+  });
+
+  it("W16: keeps the count at 0 when it is already 0", async () => {
+    await openDetail({ ...post, comment_count: 0 });
+
+    await confirmDelete();
+
+    expect(commentBox("my comment")).toBeUndefined();
+    expect(findButton(container, "コメント 0")).toBeDefined();
   });
 });

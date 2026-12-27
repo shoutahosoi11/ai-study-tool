@@ -199,6 +199,23 @@ func TestSocialRepositoryDeleteCommentIntegration(t *testing.T) {
 			t.Fatalf("comment_count = %d, want 1", got)
 		}
 	})
+
+	t.Run("S11 keeps the count at 0 when it is already 0", func(t *testing.T) {
+		postID := insertSocialQueuePost(t, db, authorID)
+		commentID := createSocialComment(t, repo, postID, actorID)
+		if _, err := db.ExecContext(ctx, `UPDATE posts SET comment_count = 0 WHERE id = $1`, postID); err != nil {
+			t.Fatalf("reset comment count: %v", err)
+		}
+
+		if err := repo.DeleteComment(ctx, actorID.String(), postID.String(), commentID); err != nil {
+			t.Fatalf("delete comment: %v", err)
+		}
+
+		requireSocialComments(t, repo, postID)
+		if got := readSocialPostCounter(t, db, postID, "comment_count"); got != 0 {
+			t.Fatalf("comment_count = %d, want 0", got)
+		}
+	})
 }
 
 func waitForSocialLockWaiters(t *testing.T, db *sql.DB, want int) {
