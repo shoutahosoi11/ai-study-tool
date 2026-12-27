@@ -73,7 +73,10 @@ export function UnfollowConfirmModal({ userName, openButton, busy, error, onConf
           background: theme.colors.backgroundAlt,
         }}
       >
-        <h3 id="unfollow-title" style={{ margin: 0, fontSize: theme.fontSize.lg, color: theme.colors.danger }}>
+        <h3
+          id="unfollow-title"
+          style={{ margin: 0, fontSize: theme.fontSize.lg, color: theme.colors.danger, overflowWrap: "anywhere" }}
+        >
           {userName}さんのフォローを解除しますか？
         </h3>
         {error && (
