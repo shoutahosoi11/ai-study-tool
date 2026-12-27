@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"sync/atomic"
 	"testing"
@@ -177,6 +178,40 @@ func TestFollowListPagesOverHTTPIntegration(t *testing.T) {
 	}
 	if len(second.Users) != 1 || second.Users[0].ID != users["b"].String() || second.NextCursor != "" {
 		t.Fatalf("second page = %+v, want only b and no cursor", second)
+	}
+}
+
+func TestFollowListAcceptsAnyParsableCursorTimeOverHTTPIntegration(t *testing.T) {
+	db, users := openFollowAPIDB(t, "me", "b")
+	e := newFollowAPI(t, db)
+	callFollowAPI(t, e, db, users["b"], http.MethodPost, users["me"].String()+"/follow", &struct{}{})
+	if _, err := db.Exec(`UPDATE follows SET created_at = '2025-06-01T00:00:00Z'`); err != nil {
+		t.Fatalf("set follow time: %v", err)
+	}
+
+	for _, tc := range []struct {
+		followedAt string
+		wantRows   int
+	}{
+		{"2025-06-01T15:00:00+16:00", 0}, // 2025-05-31T23:00:00Z
+		{"2025-06-01T17:00:00+16:00", 1}, // 2025-06-01T01:00:00Z
+		{"2025-05-31T07:00:00-16:00", 0}, // 2025-05-31T23:00:00Z
+		{"2025-05-31T09:00:00-16:00", 1}, // 2025-06-01T01:00:00Z
+		{"2025-06-01T23:59:00+23:59", 0}, // the same time as the row, with a smaller id
+		{"0000-01-01T00:00:00+23:59", 0},
+		{"9999-12-31T23:59:59-23:59", 1},
+	} {
+		cursor := url.QueryEscape(tc.followedAt + "_" + uuid.Nil.String())
+		for _, path := range []string{
+			users["me"].String() + "/followers?cursor=" + cursor,
+			users["b"].String() + "/following?cursor=" + cursor,
+		} {
+			var list followListBody
+			callFollowAPI(t, e, db, users["me"], http.MethodGet, path, &list)
+			if len(list.Users) != tc.wantRows {
+				t.Errorf("%s: got %d users, want %d", path, len(list.Users), tc.wantRows)
+			}
+		}
 	}
 }
 

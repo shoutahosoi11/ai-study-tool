@@ -134,7 +134,8 @@ func parseFollowListCursor(cursor string) (*domain.FollowListCursor, error) {
 	if err != nil {
 		return nil, fmt.Errorf("validation: invalid cursor")
 	}
-	return &domain.FollowListCursor{FollowedAt: followedAt, UserID: userID.String()}, nil
+	// DB は±16時間以上の時差を受け付けないので、UTC にそろえる。
+	return &domain.FollowListCursor{FollowedAt: followedAt.UTC(), UserID: userID.String()}, nil
 }
 
 func clampSocialListLimit(limit int) int {
