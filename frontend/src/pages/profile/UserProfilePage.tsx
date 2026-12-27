@@ -4,6 +4,7 @@ import { getApiErrorStatus } from "../../api/errors";
 import { getUser } from "../../api/users";
 import { FollowButton } from "../../components/common/FollowButton";
 import { Spinner } from "../../components/common/Spinner";
+import { setFollowingInFollowLists, useFollowListStore } from "../../hooks/useFollowListStore";
 import { theme } from "../../theme";
 import type { UserProfileResponse } from "../../types/user";
 import { ProfileSummary } from "./ProfileSummary";
@@ -16,6 +17,7 @@ export function UserProfilePage({ userId }: Props) {
   const [profile, setProfile] = useState<UserProfileResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const clearedCount = useFollowListStore((state) => state.clearedCount);
 
   useEffect(
     function () {
@@ -34,6 +36,7 @@ export function UserProfilePage({ userId }: Props) {
   );
 
   function handleFollowChange(isFollowing: boolean) {
+    setFollowingInFollowLists(userId, isFollowing, clearedCount);
     setProfile(function (prev) {
       if (!prev) return prev;
       return { ...prev, is_following: isFollowing, follower_count: prev.follower_count + (isFollowing ? 1 : -1) };

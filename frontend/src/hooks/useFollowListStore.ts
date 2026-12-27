@@ -29,6 +29,19 @@ export function addFollowListPage(listKey: string, page: FollowListResponse) {
   });
 }
 
+// 覚えているすべての一覧で、その人の行のフォロー状態をそろえる。行は消さず、順番も変えない。
+// clearedCountAtRequest は要求を送ったときの値。その後に記憶が消えていたら（ログイン中の利用者が変わったら）反映しない。
+export function setFollowingInFollowLists(userId: string, isFollowing: boolean, clearedCountAtRequest: number) {
+  useFollowListStore.setState(function ({ lists, clearedCount }) {
+    if (clearedCount !== clearedCountAtRequest) return {};
+    const updatedLists = Object.entries(lists).map(function ([listKey, list]) {
+      const users = list?.users.map((user) => (user.id === userId ? { ...user, is_following: isFollowing } : user));
+      return [listKey, list && { ...list, users }];
+    });
+    return { lists: Object.fromEntries(updatedLists) };
+  });
+}
+
 export function saveFollowListScroll(listKey: string, scrollY: number) {
   useFollowListStore.setState(function ({ lists }) {
     const list = lists[listKey];

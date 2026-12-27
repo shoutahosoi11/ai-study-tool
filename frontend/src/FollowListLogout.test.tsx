@@ -68,7 +68,7 @@ async function openPage(path: string) {
 }
 
 function readRows() {
-  return [...container.querySelectorAll("main li")].map((row) => row.textContent?.split("@")[1]);
+  return [...container.querySelectorAll("main li")].map((row) => row.querySelector("a")?.textContent?.split("@")[1]);
 }
 
 async function click(element: Element | null | undefined) {

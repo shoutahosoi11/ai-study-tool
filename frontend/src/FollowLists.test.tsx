@@ -82,7 +82,14 @@ function httpError(status: number, config?: InternalAxiosRequestConfig) {
   return new AxiosError("", "", config, undefined, { status, data: {} } as AxiosResponse);
 }
 
-function respond(url: string, params?: { cursor?: string }): unknown {
+function respond(method: string, url: string, params?: { cursor?: string }): unknown {
+  const followMatch = url.match(/^\/users\/user-([^/]+)\/follow$/);
+  if (followMatch) {
+    const [, name] = followMatch;
+    if (method === "post" && !isFollowing("me", name)) follow("me", name);
+    if (method === "delete") unfollow("me", name);
+    return {};
+  }
   const match = url.match(/^\/users\/(?:user-)?([^/]+)(?:\/(following|followers))?$/);
   if (!match) return {};
   const [, name, kind] = match;
@@ -135,7 +142,28 @@ function findMoreButton() {
 
 // 一覧に出ている人のユーザー名を、上から順に返す。
 function readRows() {
-  return [...container.querySelectorAll("main li")].map((row) => row.textContent?.split("@")[1]);
+  return [...container.querySelectorAll("main li")].map((row) => row.querySelector("a")?.textContent?.split("@")[1]);
+}
+
+function findRow(name: string) {
+  return [...container.querySelectorAll("main li")].find(
+    (row) => row.querySelector("a")?.textContent?.split("@")[1] === name,
+  );
+}
+
+function findRowButton(name: string) {
+  return findRow(name)?.querySelector("button");
+}
+
+// 一覧の行のボタンの文言を、ユーザー名ごとに返す。ボタンがない行は null。
+function readRowButtons() {
+  return Object.fromEntries(
+    readRows().map((name) => [name, findRowButton(name!)?.textContent ?? null]),
+  );
+}
+
+function findButton(text: string) {
+  return [...container.querySelectorAll("main button")].find((button) => button.textContent === text);
 }
 
 function readCount(label: string) {
@@ -172,7 +200,7 @@ beforeEach(() => {
     const url = config.url ?? "";
     const request = `${config.method ?? "get"} ${url}`;
     requests.push(request);
-    const data = await intercept(request, () => respond(url, config.params));
+    const data = await intercept(request, () => respond(config.method ?? "get", url, config.params));
     return { data, status: 200, statusText: "OK", headers: {}, config };
   };
   container = document.createElement("div");
@@ -553,5 +581,219 @@ describe("under StrictMode, where effects run twice", () => {
 
     expect(readRows()).toEqual(numberedNames(45, 6));
     expect(window.scrollY).toBe(1234);
+  });
+});
+
+describe("following and unfollowing inside a list", () => {
+  it("shows each row's button by my own follows, not the list owner's", async () => {
+    follow("b", "a");
+    follow("c", "a");
+    follow("a", "c");
+    follow("me", "b");
+
+    await openPage("/users/user-a/followers");
+
+    expect(readRowButtons()).toEqual({ b: "フォロー中", c: "フォローする" });
+  });
+
+  it("changes the button after following, and the following list and count include the person", async () => {
+    follow("d", "me");
+    await openPage("/?tab=profile");
+    expect(readCount("フォロー")).toBe("0");
+    await click(findLink("フォロワー"));
+
+    await click(findRowButton("d"));
+
+    expect(readRowButtons()).toEqual({ d: "フォロー中" });
+    await goBack();
+    expect(readCount("フォロー")).toBe("1");
+    await click(findLink("フォロー"));
+    expect(readRowButtons()).toEqual({ d: "フォロー中" });
+  });
+
+  async function unfollowFromRow(name: string) {
+    await click(findRowButton(name));
+    await click(findButton("解除"));
+  }
+
+  it("keeps an unfollowed person in another person's list, also after reopening it, with the same counts", async () => {
+    follow("b", "a");
+    follow("me", "b");
+    await openPage("/users/user-a");
+    await click(findLink("フォロワー"));
+
+    await unfollowFromRow("b");
+
+    expect(readRowButtons()).toEqual({ b: "フォローする" });
+    await goBack();
+    expect(readCount("フォロワー")).toBe("1");
+    expect(readCount("フォロー")).toBe("0");
+    await click(findLink("フォロワー"));
+    expect(readRowButtons()).toEqual({ b: "フォローする" });
+  });
+
+  function followThree() {
+    follow("me", "d");
+    follow("me", "c");
+    follow("me", "b");
+  }
+
+  it("leaves the unfollowed row where it is in my following list", async () => {
+    followThree();
+    await openPage("/users/user-me/following");
+
+    await unfollowFromRow("c");
+
+    expect(readRows()).toEqual(["b", "c", "d"]);
+    expect(readRowButtons()).toEqual({ b: "フォロー中", c: "フォローする", d: "フォロー中" });
+  });
+
+  it("counts one less and drops the unfollowed person when my following list is opened again", async () => {
+    followThree();
+    await openPage("/?tab=profile");
+    await click(findLink("フォロー"));
+    await unfollowFromRow("c");
+
+    await goBack();
+    expect(readCount("フォロー")).toBe("2");
+    await click(findLink("フォロー"));
+
+    expect(readRows()).toEqual(["b", "d"]);
+  });
+
+  it("offers no follow button on my own row", async () => {
+    follow("me", "a");
+
+    await openPage("/users/user-a/followers");
+
+    expect(readRowButtons()).toEqual({ me: null });
+  });
+
+  // 指定した要求は、answer か fail を呼ぶまで応答を返さない。
+  function holdFollowRequest(heldRequest: string) {
+    const held = { answer: () => {}, fail: () => {} };
+    intercept = (request, apply) =>
+      request === heldRequest
+        ? new Promise((resolve, reject) => {
+            held.answer = () => resolve(apply());
+            held.fail = () => reject(httpError(500));
+          })
+        : Promise.resolve(apply());
+    return held;
+  }
+
+  it("follows once when the button is pressed twice before the response", async () => {
+    follow("d", "me");
+    await openPage("/users/user-me/followers");
+    const held = holdFollowRequest("post /users/user-d/follow");
+    requests = [];
+
+    await click(findRowButton("d"));
+    await click(findRowButton("d"));
+    await act(async () => held.answer());
+
+    expect(requests).toEqual(["post /users/user-d/follow"]);
+    expect(readRowButtons()).toEqual({ d: "フォロー中" });
+    await moveTo("/?tab=profile");
+    expect(readCount("フォロー")).toBe("1");
+  });
+
+  it("changes only the row that succeeded when another row's request fails later", async () => {
+    follow("c", "me");
+    follow("b", "me");
+    await openPage("/users/user-me/followers");
+    const heldForB = holdFollowRequest("post /users/user-b/follow");
+
+    await click(findRowButton("b"));
+    await click(findRowButton("c"));
+    await act(async () => heldForB.fail());
+
+    expect(readRowButtons()).toEqual({ b: "フォローする", c: "フォロー中" });
+    expect(findRow("b")?.textContent).toContain("フォローの更新に失敗しました");
+    expect(findRow("c")?.textContent).not.toContain("フォローの更新に失敗しました");
+  });
+
+  it("keeps the button and the count when unfollowing fails, and can be pressed again", async () => {
+    follow("me", "b");
+    await openPage("/users/user-me/following");
+    intercept = async (request, apply) => {
+      if (request.startsWith("delete ")) throw httpError(500);
+      return apply();
+    };
+
+    await unfollowFromRow("b");
+
+    expect(container.querySelector('[role="dialog"]')?.textContent).toContain("フォローの更新に失敗しました");
+    await click(findButton("キャンセル"));
+    expect(readRowButtons()).toEqual({ b: "フォロー中" });
+    await moveTo("/?tab=profile");
+    expect(readCount("フォロー")).toBe("1");
+
+    intercept = async (_request, apply) => apply();
+    await goBack();
+    await unfollowFromRow("b");
+    expect(readRowButtons()).toEqual({ b: "フォローする" });
+  });
+
+  it("follows again from the row that was left, at the same position", async () => {
+    followThree();
+    await openPage("/?tab=profile");
+    await click(findLink("フォロー"));
+    await unfollowFromRow("c");
+
+    await click(findRowButton("c"));
+
+    expect(readRows()).toEqual(["b", "c", "d"]);
+    expect(readRowButtons()).toEqual({ b: "フォロー中", c: "フォロー中", d: "フォロー中" });
+    await goBack();
+    expect(readCount("フォロー")).toBe("3");
+  });
+
+  it("sends nothing and changes nothing when the unfollow is cancelled", async () => {
+    followThree();
+    await openPage("/users/user-me/following");
+    requests = [];
+
+    await click(findRowButton("c"));
+    await click(findButton("キャンセル"));
+
+    expect(requests).toEqual([]);
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    expect(readRows()).toEqual(["b", "c", "d"]);
+    expect(findRowButton("c")?.textContent).toBe("フォロー中");
+  });
+
+  it("shows the new state on the row after following from the profile and going back", async () => {
+    follow("b", "a");
+    await openPage("/users/user-a/followers");
+    await click(findLink("@b"));
+    await click(findButton("フォローする"));
+
+    await goBack();
+
+    expect(readRowButtons()).toEqual({ b: "フォロー中" });
+  });
+
+  it.each([
+    ["a row", "/users/user-a/followers", () => findRowButton("b")],
+    ["the profile", "/users/user-b", () => findButton("フォローする")],
+  ])("does not apply a late result from %s to the lists of the next signed-in user", async (_from, path, find) => {
+    follow("b", "a");
+    await openPage(path);
+    // 前の利用者の要求なので、次の利用者のフォローは増えない。
+    let answer = () => {};
+    intercept = (request, apply) =>
+      request.startsWith("post ")
+        ? new Promise((resolve) => {
+            answer = () => resolve({});
+          })
+        : Promise.resolve(apply());
+    await click(find());
+    await act(async () => clearFollowLists());
+    await moveTo("/users/user-a/followers");
+
+    await act(async () => answer());
+
+    expect(readRowButtons()).toEqual({ b: "フォローする" });
   });
 });
