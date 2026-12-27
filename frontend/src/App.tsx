@@ -1,4 +1,4 @@
-import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams, useSearchParams } from "react-router-dom";
+import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { ProtectedRoute } from "./components/common/ProtectedRoute";
 import { AppShell } from "./components/layout/AppShell";
 import { OnboardingGuide } from "./components/system/OnboardingGuide";
@@ -22,29 +22,36 @@ import { QuestionPage } from "./pages/question/QuestionPage";
 import { TimelinePage } from "./pages/timeline/TimelinePage";
 import type { FollowListKind } from "./types/user";
 
+// 画面を移っても AppShell を作り直さず、中で動く同期を最初からやり直さないように、1つの親ルートで描く。
+function AppShellLayout() {
+  return (
+    <ProtectedRoute>
+      <AppShell>
+        <Outlet />
+      </AppShell>
+    </ProtectedRoute>
+  );
+}
+
 function MainPage() {
   const [searchParams] = useSearchParams();
   const tab = searchParams.get("tab") ?? "timeline";
 
   return (
-    <AppShell>
+    <>
       <OnboardingGuide />
       {tab === "timeline" && <TimelinePage />}
       {tab === "question" && <QuestionPage />}
       {tab === "profile" && <ProfilePage />}
-    </AppShell>
+    </>
   );
 }
 
 function UserPage() {
   const { id = "" } = useParams();
 
-  return (
-    <AppShell>
-      {/* 利用者が変わったら状態を作り直し、前の利用者への遅い応答を表示しない。 */}
-      <UserProfilePage key={id} userId={id} />
-    </AppShell>
-  );
+  // 利用者が変わったら状態を作り直し、前の利用者への遅い応答を表示しない。
+  return <UserProfilePage key={id} userId={id} />;
 }
 
 function UserFollowListPage({ kind }: { kind: FollowListKind }) {
@@ -53,12 +60,8 @@ function UserFollowListPage({ kind }: { kind: FollowListKind }) {
   const clearedCount = useFollowListStore((state) => state.clearedCount);
   const listKey = `${clearedCount}/${location.key}/${id}/${kind}`;
 
-  return (
-    <AppShell>
-      {/* 一覧かログイン中の利用者が変わったら状態を作り直し、前の一覧への遅い応答を表示しない。 */}
-      <FollowListPage key={listKey} listKey={listKey} userId={id} kind={kind} />
-    </AppShell>
-  );
+  // 一覧かログイン中の利用者が変わったら状態を作り直し、前の一覧への遅い応答を表示しない。
+  return <FollowListPage key={listKey} listKey={listKey} userId={id} kind={kind} />;
 }
 
 function App() {
@@ -131,38 +134,12 @@ function App() {
             </ProtectedRoute>
           }
         />
-        <Route
-          path="/"
-          element={
-            <ProtectedRoute>
-              <MainPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/users/:id"
-          element={
-            <ProtectedRoute>
-              <UserPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/users/:id/following"
-          element={
-            <ProtectedRoute>
-              <UserFollowListPage kind="following" />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/users/:id/followers"
-          element={
-            <ProtectedRoute>
-              <UserFollowListPage kind="followers" />
-            </ProtectedRoute>
-          }
-        />
+        <Route element={<AppShellLayout />}>
+          <Route path="/" element={<MainPage />} />
+          <Route path="/users/:id" element={<UserPage />} />
+          <Route path="/users/:id/following" element={<UserFollowListPage kind="following" />} />
+          <Route path="/users/:id/followers" element={<UserFollowListPage kind="followers" />} />
+        </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>
