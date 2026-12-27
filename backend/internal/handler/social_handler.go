@@ -28,6 +28,7 @@ type SocialUsecase interface {
 	Repost(ctx context.Context, userID, postID string) error
 	Unrepost(ctx context.Context, userID, postID string) error
 	CreateComment(ctx context.Context, comment *domain.Comment) (*domain.Comment, error)
+	DeleteComment(ctx context.Context, userID, postID, commentID string) error
 	ListComments(ctx context.Context, postID string, limit, offset int) ([]*domain.Comment, error)
 }
 
@@ -203,6 +204,31 @@ func (h *SocialHandler) CreateComment(c echo.Context) error {
 	}
 
 	return c.JSON(http.StatusCreated, toCommentResponse(comment))
+}
+
+func (h *SocialHandler) DeleteComment(c echo.Context) error {
+	postID := c.Param("id")
+	if _, err := uuid.Parse(postID); err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid post id")
+	}
+	commentID := c.Param("commentId")
+	if _, err := uuid.Parse(commentID); err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid comment id")
+	}
+	userID, err := h.ensureVisiblePost(c, postID)
+	if err != nil {
+		return err
+	}
+	if err := h.socialUsecase.DeleteComment(c.Request().Context(), userID, postID, commentID); err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return echo.NewHTTPError(http.StatusNotFound, "comment not found")
+		}
+		if errors.Is(err, domain.ErrForbidden) {
+			return echo.NewHTTPError(http.StatusForbidden, "only your own comment can be deleted")
+		}
+		return h.socialError(err)
+	}
+	return c.JSON(http.StatusOK, map[string]string{"status": "deleted"})
 }
 
 func (h *SocialHandler) ListComments(c echo.Context) error {

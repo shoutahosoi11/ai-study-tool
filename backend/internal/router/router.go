@@ -188,6 +188,7 @@ func registerPostRoutes(
 	posts.DELETE("/:id/repost", container.SocialHandler.Unrepost, appmiddleware.RequireScope(domain.ExtensionScopeSocialWrite), socialRateLimit)
 	posts.POST("/:id/comments", container.SocialHandler.CreateComment, echomiddleware.BodyLimit(bodyLimitCommentCreate), appmiddleware.RequireScope(domain.ExtensionScopeSocialWrite), socialRateLimit)
 	posts.GET("/:id/comments", container.SocialHandler.ListComments, appmiddleware.RequireScope(domain.ExtensionScopePostRead))
+	posts.DELETE("/:id/comments/:commentId", container.SocialHandler.DeleteComment, appmiddleware.RequireScope(domain.ExtensionScopeSocialWrite), socialRateLimit)
 }
 
 func registerHighlightRoutes(

@@ -59,6 +59,10 @@ func (u *SocialUsecase) CreateComment(ctx context.Context, comment *domain.Comme
 	return u.socialRepo.CreateComment(ctx, comment)
 }
 
+func (u *SocialUsecase) DeleteComment(ctx context.Context, userID, postID, commentID string) error {
+	return u.socialRepo.DeleteComment(ctx, userID, postID, commentID)
+}
+
 func (u *SocialUsecase) ListComments(ctx context.Context, postID string, limit, offset int) ([]*domain.Comment, error) {
 	if limit <= 0 {
 		limit = 20
