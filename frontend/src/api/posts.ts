@@ -38,6 +38,10 @@ export async function createPostComment(postId: string, content: string): Promis
   return res.data
 }
 
+export async function deletePostComment(postId: string, commentId: string): Promise<void> {
+  await apiClient.delete(`/posts/${postId}/comments/${commentId}`)
+}
+
 export async function likePost(postId: string): Promise<void> {
   await apiClient.post(`/posts/${postId}/like`)
 }

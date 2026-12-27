@@ -8,8 +8,10 @@ import {
   unlikePost,
   unrepostPost,
 } from "../../api/posts";
+import { getMe } from "../../api/users";
 import { Avatar } from "../common/Avatar";
 import { Button } from "../common/Button";
+import { DeleteCommentModal } from "./DeleteCommentModal";
 import { QuestionCard as TimelineQuestionCard } from "./QuestionCard";
 import { theme } from "../../theme";
 import type { Question } from "../../types/question";
@@ -67,6 +69,8 @@ export function StudyPostCard({ post }: Props) {
   const [likeBusy, setLikeBusy] = useState(false);
   const [repostBusy, setRepostBusy] = useState(false);
   const [actionError, setActionError] = useState("");
+  const [currentUserId, setCurrentUserId] = useState("");
+  const [commentToDelete, setCommentToDelete] = useState<PostComment | null>(null);
 
   const hasQuestionCard = post.type === "question" && post.question_count > 0;
 
@@ -119,6 +123,23 @@ export function StudyPostCard({ post }: Props) {
     [commentsLoaded, detailOpen]
   );
 
+  useEffect(
+    function () {
+      if (!detailOpen) {
+        return;
+      }
+      getMe()
+        .then(function (me) {
+          setCurrentUserId(me.id);
+        })
+        .catch(function () {
+          // Without my id no delete button is shown; reading and posting still work.
+          setCurrentUserId("");
+        });
+    },
+    [detailOpen]
+  );
+
   async function handleCreateComment() {
     const trimmed = commentDraft.trim();
     if (!trimmed) {
@@ -143,6 +164,18 @@ export function StudyPostCard({ post }: Props) {
     } finally {
       setCommentSubmitting(false);
     }
+  }
+
+  function removeDeletedComment(commentId: string) {
+    setComments(function (prev) {
+      return prev.filter(function (comment) {
+        return comment.id !== commentId;
+      });
+    });
+    setCommentCount(function (prev) {
+      return Math.max(prev - 1, 0);
+    });
+    setCommentToDelete(null);
   }
 
   async function handleToggleLike() {
@@ -279,11 +312,26 @@ export function StudyPostCard({ post }: Props) {
           commentsLoading={commentsLoading}
           commentsError={commentsError}
           comments={comments}
+          currentUserId={currentUserId}
+          onRequestDeleteComment={setCommentToDelete}
           commentDraft={commentDraft}
           onChangeCommentDraft={setCommentDraft}
           commentSubmitting={commentSubmitting}
           onSubmitComment={function () {
             void handleCreateComment();
+          }}
+        />
+      )}
+
+      {commentToDelete && (
+        <DeleteCommentModal
+          postId={post.id}
+          commentId={commentToDelete.id}
+          onDeleted={function () {
+            removeDeletedComment(commentToDelete.id);
+          }}
+          onClose={function () {
+            setCommentToDelete(null);
           }}
         />
       )}
@@ -349,6 +397,8 @@ function PostDetailModal({
   commentsLoading,
   commentsError,
   comments,
+  currentUserId,
+  onRequestDeleteComment,
   commentDraft,
   onChangeCommentDraft,
   commentSubmitting,
@@ -374,6 +424,8 @@ function PostDetailModal({
   commentsLoading: boolean;
   commentsError: string;
   comments: PostComment[];
+  currentUserId: string;
+  onRequestDeleteComment: (comment: PostComment) => void;
   commentDraft: string;
   onChangeCommentDraft: (value: string) => void;
   commentSubmitting: boolean;
@@ -547,6 +599,18 @@ function PostDetailModal({
                       </span>
                     </div>
                     <p style={{ margin: 0, fontSize: theme.fontSize.sm, whiteSpace: "pre-wrap" }}>{comment.content}</p>
+                    {comment.user_id === currentUserId && (
+                      <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                        <Button
+                          variant="ghost"
+                          onClick={function () {
+                            onRequestDeleteComment(comment);
+                          }}
+                        >
+                          削除
+                        </Button>
+                      </div>
+                    )}
                   </div>
                 );
               })}
