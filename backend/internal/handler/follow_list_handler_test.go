@@ -1,9 +1,11 @@
 package handler
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -21,14 +23,15 @@ type followListRepository struct {
 	domain.SocialRepository
 
 	users []*domain.FollowListUser
+	err   error
 }
 
 func (r *followListRepository) ListFollowing(ctx context.Context, input domain.ListFollowsInput) ([]*domain.FollowListUser, error) {
-	return r.users, nil
+	return r.users, r.err
 }
 
 func (r *followListRepository) ListFollowers(ctx context.Context, input domain.ListFollowsInput) ([]*domain.FollowListUser, error) {
-	return r.users, nil
+	return r.users, r.err
 }
 
 var followListKinds = []string{"following", "followers"}
@@ -129,5 +132,45 @@ func TestFollowListRejectsBrokenCursor(t *testing.T) {
 		if status != http.StatusBadRequest {
 			t.Fatalf("%s: status = %d, want 400", kind, status)
 		}
+	}
+}
+
+// captureLogs collects the log lines written until the test ends.
+func captureLogs(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	return &logs
+}
+
+func TestFollowListLogsTheCauseOfAnUnexpectedError(t *testing.T) {
+	repo := &followListRepository{err: errors.New("connection refused")}
+	for _, kind := range followListKinds {
+		logs := captureLogs(t)
+
+		status, _ := requestFollowList(t, repo, profileUserUsecase(uuid.New()), kind, uuid.NewString(), "")
+
+		if status != http.StatusInternalServerError {
+			t.Fatalf("%s: status = %d, want 500", kind, status)
+		}
+		var entry map[string]any
+		if err := json.Unmarshal(logs.Bytes(), &entry); err != nil {
+			t.Fatalf("%s: want one log line, got %q", kind, logs.String())
+		}
+		if entry["level"] != "ERROR" || entry["error"] != "connection refused" {
+			t.Fatalf("%s: unexpected log line: %v", kind, entry)
+		}
+	}
+}
+
+func TestFollowListDoesNotLogARejectedRequest(t *testing.T) {
+	logs := captureLogs(t)
+
+	requestFollowList(t, &followListRepository{}, profileUserUsecase(uuid.New()), "following", uuid.NewString(), "?cursor=abc")
+
+	if logs.Len() != 0 {
+		t.Fatalf("unexpected log: %s", logs.String())
 	}
 }

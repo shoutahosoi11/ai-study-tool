@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -87,7 +88,7 @@ func (h *SocialHandler) Follow(c echo.Context) error {
 	}
 	// 大文字などの表記でも自分と判定できるように、正規の形で渡す。
 	if err := h.socialUsecase.Follow(c.Request().Context(), userID, targetUUID.String()); err != nil {
-		return h.socialError(err)
+		return h.socialError("follow", err)
 	}
 	return c.JSON(http.StatusOK, map[string]string{"status": "followed"})
 }
@@ -107,7 +108,7 @@ func (h *SocialHandler) Unfollow(c echo.Context) error {
 	}
 	// 大文字などの表記でも自分と判定できるように、正規の形で渡す。
 	if err := h.socialUsecase.Unfollow(c.Request().Context(), userID, targetUUID.String()); err != nil {
-		return h.socialError(err)
+		return h.socialError("unfollow", err)
 	}
 	return c.JSON(http.StatusOK, map[string]string{"status": "unfollowed"})
 }
@@ -134,14 +135,14 @@ func (h *SocialHandler) respondFollowList(
 	}
 	// いない人の一覧を、0人の一覧と区別する。
 	if _, err := h.userUsecase.GetByID(c.Request().Context(), userID); err != nil {
-		return h.socialError(err)
+		return h.socialError("list_follows", err)
 	}
 
 	limit, _ := strconv.Atoi(c.QueryParam("limit"))
 
 	page, err := listFollows(c.Request().Context(), viewerID, userID.String(), c.QueryParam("cursor"), limit)
 	if err != nil {
-		return h.socialError(err)
+		return h.socialError("list_follows", err)
 	}
 
 	users := make([]dto.FollowListUserResponse, 0, len(page.Users))
@@ -172,7 +173,7 @@ func (h *SocialHandler) Like(c echo.Context) error {
 		return err
 	}
 	if err := h.socialUsecase.Like(c.Request().Context(), userID, postID); err != nil {
-		return h.socialError(err)
+		return h.socialError("like", err)
 	}
 	return c.JSON(http.StatusOK, map[string]string{"status": "liked"})
 }
@@ -190,7 +191,7 @@ func (h *SocialHandler) Unlike(c echo.Context) error {
 		return err
 	}
 	if err := h.socialUsecase.Unlike(c.Request().Context(), userID, postID); err != nil {
-		return h.socialError(err)
+		return h.socialError("unlike", err)
 	}
 	return c.JSON(http.StatusOK, map[string]string{"status": "unliked"})
 }
@@ -208,7 +209,7 @@ func (h *SocialHandler) Repost(c echo.Context) error {
 		return err
 	}
 	if err := h.socialUsecase.Repost(c.Request().Context(), userID, postID); err != nil {
-		return h.socialError(err)
+		return h.socialError("repost", err)
 	}
 	return c.JSON(http.StatusOK, map[string]string{"status": "reposted"})
 }
@@ -226,7 +227,7 @@ func (h *SocialHandler) Unrepost(c echo.Context) error {
 		return err
 	}
 	if err := h.socialUsecase.Unrepost(c.Request().Context(), userID, postID); err != nil {
-		return h.socialError(err)
+		return h.socialError("unrepost", err)
 	}
 	return c.JSON(http.StatusOK, map[string]string{"status": "unreposted"})
 }
@@ -252,7 +253,7 @@ func (h *SocialHandler) CreateComment(c echo.Context) error {
 		Content: req.Content,
 	})
 	if err != nil {
-		return h.socialError(err)
+		return h.socialError("create_comment", err)
 	}
 
 	return c.JSON(http.StatusCreated, toCommentResponse(comment))
@@ -272,7 +273,7 @@ func (h *SocialHandler) ListComments(c echo.Context) error {
 
 	comments, err := h.socialUsecase.ListComments(c.Request().Context(), postID, limit, offset)
 	if err != nil {
-		return h.socialError(err)
+		return h.socialError("list_comments", err)
 	}
 
 	responses := make([]dto.CommentResponse, 0, len(comments))
@@ -287,13 +288,14 @@ func (h *SocialHandler) ListComments(c echo.Context) error {
 	})
 }
 
-func (h *SocialHandler) socialError(err error) error {
+func (h *SocialHandler) socialError(operation string, err error) error {
 	if errors.Is(err, domain.ErrNotFound) {
 		return echo.NewHTTPError(http.StatusNotFound, "not found")
 	}
 	if strings.HasPrefix(err.Error(), "validation:") {
 		return echo.NewHTTPError(http.StatusBadRequest, strings.TrimPrefix(err.Error(), "validation: "))
 	}
+	slog.Error("social_handler_error", "operation", operation, "error", err)
 	return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
 }
 
