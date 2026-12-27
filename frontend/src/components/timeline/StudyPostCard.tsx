@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { RefObject } from "react";
 import {
   createPostComment,
   fetchPostQuestions,
@@ -8,8 +9,10 @@ import {
   unlikePost,
   unrepostPost,
 } from "../../api/posts";
+import { getMe } from "../../api/users";
 import { Avatar } from "../common/Avatar";
 import { Button } from "../common/Button";
+import { DeleteCommentModal } from "./DeleteCommentModal";
 import { QuestionCard as TimelineQuestionCard } from "./QuestionCard";
 import { theme } from "../../theme";
 import type { Question } from "../../types/question";
@@ -17,6 +20,8 @@ import type { PostComment, TimelinePost } from "../../types/post";
 import { QuestionQuizSessionModal } from "../../pages/question/QuestionQuizSessionModal";
 
 type Props = { post: TimelinePost };
+
+type DeleteTarget = { comment: PostComment; openButton: HTMLElement };
 
 function formatDate(dateStr: string): string {
   const date = new Date(dateStr);
@@ -67,6 +72,9 @@ export function StudyPostCard({ post }: Props) {
   const [likeBusy, setLikeBusy] = useState(false);
   const [repostBusy, setRepostBusy] = useState(false);
   const [actionError, setActionError] = useState("");
+  const [currentUserId, setCurrentUserId] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
+  const detailRef = useRef<HTMLDivElement>(null);
 
   const hasQuestionCard = post.type === "question" && post.question_count > 0;
 
@@ -119,6 +127,32 @@ export function StudyPostCard({ post }: Props) {
     [commentsLoaded, detailOpen]
   );
 
+  useEffect(
+    function () {
+      if (!detailOpen) {
+        return;
+      }
+      // An answer for an earlier open must not replace the newer one.
+      let ignore = false;
+      getMe()
+        .then(function (me) {
+          if (!ignore) {
+            setCurrentUserId(me.id);
+          }
+        })
+        .catch(function () {
+          // Without my id no delete button is shown; reading and posting still work.
+          if (!ignore) {
+            setCurrentUserId("");
+          }
+        });
+      return function () {
+        ignore = true;
+      };
+    },
+    [detailOpen]
+  );
+
   async function handleCreateComment() {
     const trimmed = commentDraft.trim();
     if (!trimmed) {
@@ -143,6 +177,25 @@ export function StudyPostCard({ post }: Props) {
     } finally {
       setCommentSubmitting(false);
     }
+  }
+
+  function removeDeletedComment(commentId: string) {
+    setComments(function (prev) {
+      return prev.filter(function (comment) {
+        return comment.id !== commentId;
+      });
+    });
+    setCommentCount(function (prev) {
+      return Math.max(prev - 1, 0);
+    });
+    setDeleteTarget(null);
+  }
+
+  function requestDeleteComment(target: DeleteTarget) {
+    // The open confirmation keeps its comment.
+    setDeleteTarget(function (current) {
+      return current ?? target;
+    });
   }
 
   async function handleToggleLike() {
@@ -279,11 +332,29 @@ export function StudyPostCard({ post }: Props) {
           commentsLoading={commentsLoading}
           commentsError={commentsError}
           comments={comments}
+          currentUserId={currentUserId}
+          containerRef={detailRef}
+          onRequestDeleteComment={requestDeleteComment}
           commentDraft={commentDraft}
           onChangeCommentDraft={setCommentDraft}
           commentSubmitting={commentSubmitting}
           onSubmitComment={function () {
             void handleCreateComment();
+          }}
+        />
+      )}
+
+      {deleteTarget && (
+        <DeleteCommentModal
+          postId={post.id}
+          commentId={deleteTarget.comment.id}
+          openButton={deleteTarget.openButton}
+          backgroundRef={detailRef}
+          onDeleted={function () {
+            removeDeletedComment(deleteTarget.comment.id);
+          }}
+          onClose={function () {
+            setDeleteTarget(null);
           }}
         />
       )}
@@ -349,6 +420,9 @@ function PostDetailModal({
   commentsLoading,
   commentsError,
   comments,
+  currentUserId,
+  containerRef,
+  onRequestDeleteComment,
   commentDraft,
   onChangeCommentDraft,
   commentSubmitting,
@@ -374,6 +448,9 @@ function PostDetailModal({
   commentsLoading: boolean;
   commentsError: string;
   comments: PostComment[];
+  currentUserId: string;
+  containerRef: RefObject<HTMLDivElement>;
+  onRequestDeleteComment: (target: DeleteTarget) => void;
   commentDraft: string;
   onChangeCommentDraft: (value: string) => void;
   commentSubmitting: boolean;
@@ -400,7 +477,10 @@ function PostDetailModal({
       }}
     >
       <div
+        ref={containerRef}
+        tabIndex={-1}
         style={{
+          outline: "none",
           width: "100%",
           maxWidth: "760px",
           maxHeight: "88vh",
@@ -547,6 +627,18 @@ function PostDetailModal({
                       </span>
                     </div>
                     <p style={{ margin: 0, fontSize: theme.fontSize.sm, whiteSpace: "pre-wrap" }}>{comment.content}</p>
+                    {comment.user_id === currentUserId && (
+                      <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                        <Button
+                          variant="ghost"
+                          onClick={function (event) {
+                            onRequestDeleteComment({ comment, openButton: event.currentTarget });
+                          }}
+                        >
+                          削除
+                        </Button>
+                      </div>
+                    )}
                   </div>
                 );
               })}

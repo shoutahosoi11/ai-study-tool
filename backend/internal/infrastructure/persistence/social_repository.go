@@ -3,6 +3,7 @@ package persistence
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -160,6 +161,35 @@ WHERE id = $1
 	}
 
 	return created, nil
+}
+
+func (r *socialRepository) DeleteComment(ctx context.Context, userID, postID, commentID string) error {
+	return r.withTx(ctx, func(tx *sql.Tx) error {
+		var ownerID string
+		if err := tx.QueryRowContext(ctx, `SELECT user_id FROM comments WHERE id = $1 AND post_id = $2 FOR UPDATE`, commentID, postID).Scan(&ownerID); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return domain.ErrNotFound
+			}
+			return fmt.Errorf("social repo: find comment: %w", err)
+		}
+		if ownerID != userID {
+			return domain.ErrForbidden
+		}
+
+		if _, err := tx.ExecContext(ctx, `DELETE FROM comments WHERE id = $1`, commentID); err != nil {
+			return fmt.Errorf("social repo: delete comment: %w", err)
+		}
+
+		if _, err := tx.ExecContext(ctx, `
+UPDATE posts
+SET comment_count = GREATEST(comment_count - 1, 0)
+WHERE id = $1
+`, postID); err != nil {
+			return fmt.Errorf("social repo: decrement comment count: %w", err)
+		}
+
+		return nil
+	})
 }
 
 func (r *socialRepository) ListComments(ctx context.Context, input domain.ListCommentsInput) ([]*domain.Comment, error) {

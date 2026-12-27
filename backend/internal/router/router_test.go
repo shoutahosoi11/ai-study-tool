@@ -137,3 +137,56 @@ func passThroughMiddleware(next echo.HandlerFunc) echo.HandlerFunc {
 		return next(c)
 	}
 }
+
+func TestDeleteCommentRouteRequiresSameAccessAsUnlike(t *testing.T) {
+	var reachedRateLimit bool
+	rateLimit := func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c echo.Context) error {
+			reachedRateLimit = true
+			return c.NoContent(http.StatusTooManyRequests)
+		}
+	}
+	paths := map[string]string{
+		"unlike":         "/api/v1/posts/post-1/like",
+		"delete comment": "/api/v1/posts/post-1/comments/comment-1",
+	}
+	cases := []struct {
+		name          string
+		scopes        []string
+		wantCode      int
+		wantRateLimit bool
+	}{
+		{name: "without social write scope", scopes: []string{domain.ExtensionScopePostRead}, wantCode: http.StatusForbidden},
+		{name: "with social write scope", scopes: []string{domain.ExtensionScopeSocialWrite}, wantCode: http.StatusTooManyRequests, wantRateLimit: true},
+	}
+	for name, path := range paths {
+		for _, tc := range cases {
+			t.Run(name+" "+tc.name, func(t *testing.T) {
+				reachedRateLimit = false
+				auth := func(next echo.HandlerFunc) echo.HandlerFunc {
+					return func(c echo.Context) error {
+						c.Set(appmiddleware.ContextAuthClientTypeKey, domain.AuthClientTypeExtension)
+						c.Set(appmiddleware.ContextAuthScopesKey, tc.scopes)
+						return next(c)
+					}
+				}
+				container := &di.Container{
+					PostHandler:   &handler.PostHandler{},
+					SocialHandler: &handler.SocialHandler{},
+				}
+				e := echo.New()
+				registerPostRoutes(e.Group("/api/v1"), container, auth, passThroughMiddleware, rateLimit)
+
+				rec := httptest.NewRecorder()
+				e.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, path, nil))
+
+				if rec.Code != tc.wantCode {
+					t.Fatalf("expected %d, got %d", tc.wantCode, rec.Code)
+				}
+				if reachedRateLimit != tc.wantRateLimit {
+					t.Fatalf("reached rate limit = %v, want %v", reachedRateLimit, tc.wantRateLimit)
+				}
+			})
+		}
+	}
+}

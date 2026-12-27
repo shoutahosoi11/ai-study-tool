@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { Animated, Modal, Pressable, ScrollView, Text, View } from 'react-native'
+import { Alert, Animated, Modal, Pressable, ScrollView, Text, View } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 
-import { getApiErrorMessage, isApiError, serializeApiDebugError } from '../api/errors'
+import { getApiErrorMessage, isApiError, isApiStatus, serializeApiDebugError } from '../api/errors'
 import type { HighlightResponse } from '../api/highlights'
-import { createPostComment, listPostComments, type PostComment, type TimelinePost } from '../api/posts'
+import { createPostComment, deletePostComment, listPostComments, type PostComment, type TimelinePost } from '../api/posts'
 import type { AnswerResult, IncorrectQuestion, Question, SavedQuestion } from '../api/questions'
 import { styles } from '../appStyles'
 import { AvatarChip, Field, IconButton, PrimaryButton, SecondaryButton } from './AppPrimitives'
@@ -116,6 +116,7 @@ export function TimelinePostCardView({
 export function TimelinePostDetailModal({
   visible,
   post,
+  currentUserID,
   solving,
   questionError,
   actionError,
@@ -128,9 +129,11 @@ export function TimelinePostDetailModal({
   onLike,
   onRepost,
   onCommentCreated,
+  onCommentDeleted,
 }: {
   visible: boolean
   post: TimelinePost | null
+  currentUserID: string
   solving: boolean
   questionError: string
   actionError: string
@@ -143,30 +146,46 @@ export function TimelinePostDetailModal({
   onLike: () => void
   onRepost: () => void
   onCommentCreated: (postID: string) => void
+  onCommentDeleted: (postID: string) => void
 }) {
   const [commentsLoading, setCommentsLoading] = useState(false)
   const [commentsError, setCommentsError] = useState('')
   const [comments, setComments] = useState<PostComment[]>([])
   const [commentDraft, setCommentDraft] = useState('')
   const [commentSubmitting, setCommentSubmitting] = useState(false)
+  // Kept while the modal is hidden, so reopening it cannot send the same delete twice.
+  const [deletingCommentIDs, setDeletingCommentIDs] = useState<string[]>([])
+  // Checked before sending: confirmations stacked on each other can all be accepted.
+  const sentDeleteCommentIDs = useRef(new Set<string>())
 
   useEffect(() => {
     if (!visible || !post) {
       return
     }
 
+    // A response for an earlier post or visibility must not replace the newer one.
+    let ignore = false
     setCommentsLoading(true)
     setCommentsError('')
     listPostComments(post.id)
       .then((nextComments) => {
-        setComments(nextComments)
+        if (!ignore) {
+          setComments(nextComments)
+        }
       })
       .catch((loadError: unknown) => {
-        setCommentsError(toReadableError(loadError, 'コメントの取得に失敗しました'))
+        if (!ignore) {
+          setCommentsError(toReadableError(loadError, 'コメントの取得に失敗しました'))
+        }
       })
       .finally(() => {
-        setCommentsLoading(false)
+        if (!ignore) {
+          setCommentsLoading(false)
+        }
       })
+    return () => {
+      ignore = true
+    }
   }, [post, visible])
 
   useEffect(() => {
@@ -201,6 +220,35 @@ export function TimelinePostDetailModal({
     } finally {
       setCommentSubmitting(false)
     }
+  }
+
+  async function handleDeleteComment(postID: string, commentID: string) {
+    if (sentDeleteCommentIDs.current.has(commentID)) {
+      return
+    }
+    sentDeleteCommentIDs.current.add(commentID)
+    setDeletingCommentIDs((current) => [...current, commentID])
+    try {
+      await deletePostComment(postID, commentID)
+    } catch (deleteError) {
+      // Already gone, so the screen ends up the same as a successful delete.
+      if (!(isApiStatus(deleteError, 404) && getApiErrorMessage(deleteError) === 'comment not found')) {
+        sentDeleteCommentIDs.current.delete(commentID)
+        Alert.alert('コメントの削除に失敗しました。時間をおいてお試しください')
+        return
+      }
+    } finally {
+      setDeletingCommentIDs((current) => current.filter((id) => id !== commentID))
+    }
+    setComments((current) => current.filter((comment) => comment.id !== commentID))
+    onCommentDeleted(postID)
+  }
+
+  function confirmCommentDeletion(postID: string, commentID: string) {
+    Alert.alert('コメントを削除しますか？', 'この操作は取り消せません。', [
+      { text: 'キャンセル', style: 'cancel' },
+      { text: '削除', style: 'destructive', onPress: () => void handleDeleteComment(postID, commentID) },
+    ])
   }
 
   if (!post) {
@@ -300,6 +348,16 @@ export function TimelinePostDetailModal({
                           <Text style={styles.bodyText}>{comment.content}</Text>
                         </View>
                       </View>
+                      {comment.user_id === currentUserID ? (
+                        <View style={styles.commentComposerActions}>
+                          <TimelineActionButton
+                            label="削除"
+                            active={false}
+                            disabled={deletingCommentIDs.includes(comment.id)}
+                            onPress={() => confirmCommentDeletion(comment.post_id, comment.id)}
+                          />
+                        </View>
+                      ) : null}
                     </View>
                   ))}
                 </View>

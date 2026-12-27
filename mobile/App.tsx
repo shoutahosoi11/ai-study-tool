@@ -924,6 +924,13 @@ export default function App() {
     }))
   }
 
+  function handleCommentDeleted(postID: string) {
+    updateTimelinePost(postID, (current) => ({
+      ...current,
+      comment_count: Math.max(current.comment_count - 1, 0),
+    }))
+  }
+
   function openQuizForQuestions(
     questions: Question[],
     title: string,
@@ -1432,6 +1439,7 @@ export default function App() {
               <TimelinePostDetailModal
                 visible={Boolean(selectedTimelinePost)}
                 post={selectedTimelinePost}
+                currentUserID={profile?.id ?? ''}
                 solving={Boolean(selectedTimelinePost && timelineQuestionLoadingID === selectedTimelinePost.id)}
                 questionError={selectedTimelinePost ? timelineQuestionErrors[selectedTimelinePost.id] ?? '' : ''}
                 actionError={selectedTimelinePost ? timelineActionErrors[selectedTimelinePost.id] ?? '' : ''}
@@ -1459,6 +1467,7 @@ export default function App() {
                   void handleToggleRepost(selectedTimelinePost)
                 }}
                 onCommentCreated={handleCommentCreated}
+                onCommentDeleted={handleCommentDeleted}
               />
 
               <BookHighlightsModal
