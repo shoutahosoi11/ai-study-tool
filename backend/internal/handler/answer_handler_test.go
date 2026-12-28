@@ -18,6 +18,7 @@ import (
 type stubAnswerUsecase struct {
 	input  usecase.SubmitAnswerInput
 	result *usecase.SubmitAnswerResult
+	stats  domain.StudyStats
 	err    error
 }
 
@@ -30,7 +31,7 @@ func (s *stubAnswerUsecase) SubmitAnswer(ctx context.Context, input usecase.Subm
 }
 
 func (s *stubAnswerUsecase) GetStudyStats(ctx context.Context, userID string) (domain.StudyStats, error) {
-	return domain.StudyStats{}, s.err
+	return s.stats, s.err
 }
 
 func TestAnswerHandlerSubmitAnswerUsesAuthenticatedUser(t *testing.T) {
@@ -119,6 +120,23 @@ func TestAnswerHandlerSubmitAnswerMapsSyncFailure(t *testing.T) {
 
 	err := handler.SubmitAnswer(c)
 	assertHTTPStatus(t, err, http.StatusInternalServerError)
+}
+
+func TestAnswerHandlerGetStudyStatsReturnsEachCountInItsOwnField(t *testing.T) {
+	answer := &stubAnswerUsecase{stats: domain.StudyStats{TodaySolvedCount: 3, StreakDays: 5}}
+	handler := NewAnswerHandler(answer, questionHandlerUserUsecase(uuid.New()), nil)
+	rec := httptest.NewRecorder()
+	c := echo.New().NewContext(httptest.NewRequest(http.MethodGet, "/users/me/study-stats", nil), rec)
+	c.Set(middleware.ContextFirebaseUIDKey, "firebase-uid-1")
+
+	if err := handler.GetStudyStats(c); err != nil {
+		t.Fatalf("get study stats: %v", err)
+	}
+
+	want := `{"today_solved_count":3,"streak_days":5}`
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != want {
+		t.Fatalf("response = %d %s, want 200 %s", rec.Code, rec.Body.String(), want)
+	}
 }
 
 func TestAnswerHandlerGetStudyStatsRejectsNotLoggedIn(t *testing.T) {

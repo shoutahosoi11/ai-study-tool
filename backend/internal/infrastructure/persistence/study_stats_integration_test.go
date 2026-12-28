@@ -100,6 +100,9 @@ func TestStudyStatsIntegration(t *testing.T) {
 		{name: "S13 across years", solvedAt: []time.Time{jst(2026, 12, 31, 10, 0, 0), jst(2027, 1, 1, 10, 0, 0)}, now: jst(2027, 1, 1, 12, 0, 0), todaySolvedCount: 1, streakDays: 2},
 		{name: "S14 across months", solvedAt: []time.Time{jst(2027, 2, 28, 10, 0, 0), jst(2027, 3, 1, 10, 0, 0)}, now: jst(2027, 3, 1, 12, 0, 0), todaySolvedCount: 1, streakDays: 2},
 		{name: "S15 leap day missed", solvedAt: []time.Time{jst(2028, 2, 28, 10, 0, 0), jst(2028, 3, 1, 10, 0, 0)}, now: jst(2028, 3, 1, 12, 0, 0), todaySolvedCount: 1, streakDays: 1},
+		{name: "midnight at the start of tomorrow is not today", solvedAt: []time.Time{jst(2026, 12, 29, 0, 0, 0)}, now: studyStatsNow, studyDay: "2026-12-29"},
+		// The DB saved an answer on a day that the server clock has not reached yet.
+		{name: "study day after now is left out of the streak", solvedAt: []time.Time{dec(27, 10), dec(28, 10), dec(29, 10)}, now: studyStatsNow, todaySolvedCount: 1, streakDays: 2},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			userID := solveOnDays(t, true, tt.solvedAt...)
@@ -192,6 +195,14 @@ VALUES ($1, $2, 'answer', TRUE, $3, $4)
 		assertStudyDays(t, db, userID, "2026-12-26", "2026-12-27")
 	})
 
+	t.Run("old answer creation time is copied as a Tokyo date", func(t *testing.T) {
+		userID := insertSocialQueueUser(t, db, "solver")
+		// 08:00 in Tokyo is still the day before in UTC.
+		saveOldAnswer(t, userID, jst(2026, 12, 25, 8, 0, 0), dec(27, 10))
+		copyOldAnswers(t)
+		assertStudyDays(t, db, userID, "2026-12-25", "2026-12-27")
+	})
+
 	t.Run("S38 S39 copy twice", func(t *testing.T) {
 		userID := insertSocialQueueUser(t, db, "solver")
 		noAnswerUserID := insertSocialQueueUser(t, db, "noanswer")
@@ -276,6 +287,31 @@ VALUES ($1, $2, 'answer', TRUE, $3, $4)
 		}
 		assertRowCount(t, db, 1, `SELECT COUNT(*) FROM answers WHERE user_id = $1 AND user_answer = 'answer' AND updated_at = $2`, userID, dec(27, 10))
 		assertStudyDays(t, db, userID, "2026-12-27")
+	})
+
+	t.Run("no study day is left when the answer commit fails", func(t *testing.T) {
+		userID := insertSocialQueueUser(t, db, "solver")
+		questionID := insertStudyQuestion(t, db, authorID)
+		// A deferred constraint trigger runs at COMMIT, after every statement has succeeded.
+		if _, err := db.Exec(`
+CREATE FUNCTION test_commit_failure() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'test failure'; END $$ LANGUAGE plpgsql;
+CREATE CONSTRAINT TRIGGER test_commit_failure AFTER INSERT ON answers
+    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION test_commit_failure();`); err != nil {
+			t.Fatalf("add commit trigger: %v", err)
+		}
+		t.Cleanup(func() {
+			if _, err := db.Exec(`DROP FUNCTION test_commit_failure() CASCADE`); err != nil {
+				t.Errorf("drop commit trigger: %v", err)
+			}
+		})
+
+		err := saveAnswer(db, userID, questionID, true)
+
+		if err == nil || !strings.Contains(err.Error(), "answer repo: commit") {
+			t.Fatalf("save answer error = %v, want commit failure", err)
+		}
+		assertRowCount(t, db, 0, `SELECT COUNT(*) FROM answers WHERE user_id = $1`, userID)
+		assertStudyDays(t, db, userID)
 	})
 
 	t.Run("S35 second question later the same day", func(t *testing.T) {
