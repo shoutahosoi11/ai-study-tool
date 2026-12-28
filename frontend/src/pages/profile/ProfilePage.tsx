@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { getMe, updateQuestionSettings } from "../../api/users";
 import { signOutUser } from "../../api/auth";
 import { DeleteAccountModal } from "./DeleteAccountModal";
+import { StudyStatsSummary } from "./StudyStatsSummary";
 import { Avatar } from "../../components/common/Avatar";
 import { Button } from "../../components/common/Button";
 import { Spinner } from "../../components/common/Spinner";
@@ -112,6 +113,7 @@ export function ProfilePage() {
               <span style={{ color: theme.colors.secondary, fontSize: theme.fontSize.sm, marginLeft: theme.spacing.xs }}>フォロワー</span>
             </div>
           </div>
+          <StudyStatsSummary />
           <div
             style={{
               display: "flex",
