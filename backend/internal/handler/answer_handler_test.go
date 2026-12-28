@@ -29,6 +29,10 @@ func (s *stubAnswerUsecase) SubmitAnswer(ctx context.Context, input usecase.Subm
 	return s.result, nil
 }
 
+func (s *stubAnswerUsecase) GetStudyStats(ctx context.Context, userID string) (domain.StudyStats, error) {
+	return domain.StudyStats{}, s.err
+}
+
 func TestAnswerHandlerSubmitAnswerUsesAuthenticatedUser(t *testing.T) {
 	e := echo.New()
 	userID := uuid.New()
@@ -115,4 +119,16 @@ func TestAnswerHandlerSubmitAnswerMapsSyncFailure(t *testing.T) {
 
 	err := handler.SubmitAnswer(c)
 	assertHTTPStatus(t, err, http.StatusInternalServerError)
+}
+
+func TestAnswerHandlerGetStudyStatsRejectsNotLoggedIn(t *testing.T) {
+	handler := NewAnswerHandler(&stubAnswerUsecase{}, questionHandlerUserUsecase(uuid.New()), nil)
+	rec := httptest.NewRecorder()
+	c := echo.New().NewContext(httptest.NewRequest(http.MethodGet, "/users/me/study-stats", nil), rec)
+
+	err := handler.GetStudyStats(c)
+	assertHTTPStatus(t, err, http.StatusUnauthorized)
+	if rec.Body.Len() != 0 {
+		t.Fatalf("body = %q, want empty", rec.Body.String())
+	}
 }

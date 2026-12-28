@@ -6,7 +6,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
 	"github.com/shout/ai-study-tool/backend/internal/di"
 	"github.com/shout/ai-study-tool/backend/internal/domain"
@@ -135,5 +137,42 @@ func TestLegacyTokenAwardRouteIsRegisteredOutsideProduction(t *testing.T) {
 func passThroughMiddleware(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		return next(c)
+	}
+}
+
+type routerExtensionTokenStore struct {
+	scopes []string
+}
+
+func (s routerExtensionTokenStore) FindActiveByTokenHash(ctx context.Context, tokenHash string, now time.Time) (*domain.ExtensionToken, error) {
+	return &domain.ExtensionToken{ID: uuid.New(), UserID: uuid.New(), FirebaseUID: "firebase-uid-1", Scopes: s.scopes}, nil
+}
+
+func TestStudyStatsRouteRequiresLoginAndUserReadScope(t *testing.T) {
+	auth, err := appmiddleware.NewExtensionAuthMiddleware(routerExtensionTokenStore{scopes: []string{domain.ExtensionScopeHighlightWrite}})
+	if err != nil {
+		t.Fatalf("extension auth middleware: %v", err)
+	}
+	e := echo.New()
+	registerUserRoutes(e.Group("/api/v1"), &di.Container{}, auth.Authenticate, passThroughMiddleware)
+
+	for _, tt := range []struct {
+		name          string
+		authorization string
+		wantStatus    int
+	}{
+		{name: "not logged in", wantStatus: http.StatusUnauthorized},
+		{name: "extension token without user:read", authorization: "Bearer " + domain.ExtensionTokenPrefix + "test", wantStatus: http.StatusForbidden},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/users/me/study-stats", nil)
+			req.Header.Set(echo.HeaderAuthorization, tt.authorization)
+			rec := httptest.NewRecorder()
+			e.ServeHTTP(rec, req)
+
+			if rec.Code != tt.wantStatus {
+				t.Fatalf("status = %d, want %d", rec.Code, tt.wantStatus)
+			}
+		})
 	}
 }

@@ -447,3 +447,24 @@ func TestGetUserWritesPublicProfileResponse(t *testing.T) {
 func stringPtr(value string) *string {
 	return &value
 }
+
+func TestUserHandlerGetUserDoesNotReturnStudyStats(t *testing.T) {
+	otherUserID := uuid.New()
+	handler := NewUserHandler(&stubUserUsecase{
+		getByID: func(ctx context.Context, id uuid.UUID) (*domain.User, error) {
+			return &domain.User{ID: id}, nil
+		},
+	}, nil)
+	rec := httptest.NewRecorder()
+	c := echo.New().NewContext(httptest.NewRequest(http.MethodGet, "/users/"+otherUserID.String(), nil), rec)
+	c.SetParamNames("id")
+	c.SetParamValues(otherUserID.String())
+
+	if err := handler.GetUser(c); err != nil {
+		t.Fatalf("get user: %v", err)
+	}
+	body := rec.Body.String()
+	if rec.Code != http.StatusOK || strings.Contains(body, "today_solved_count") || strings.Contains(body, "streak_days") {
+		t.Fatalf("response = %d %s, want 200 without study stats", rec.Code, body)
+	}
+}
