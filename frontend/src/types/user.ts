@@ -13,3 +13,9 @@ export interface MeResponse {
   plan: string;
   default_question_count: DefaultQuestionCount;
 }
+
+// GET /users/me/study-stats の応答。
+export interface StudyStats {
+  today_solved_count: number;
+  streak_days: number;
+}
