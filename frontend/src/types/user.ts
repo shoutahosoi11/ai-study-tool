@@ -14,7 +14,7 @@ export interface MeResponse {
   default_question_count: DefaultQuestionCount;
 }
 
-// GET /users/me/study-stats の応答。
+// Response of GET /users/me/study-stats.
 export interface StudyStats {
   today_solved_count: number;
   streak_days: number;
