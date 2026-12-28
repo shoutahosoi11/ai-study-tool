@@ -157,6 +157,7 @@ func registerUserRoutes(api *echo.Group, container *di.Container, authMiddleware
 	users := api.Group("/users", authMiddleware)
 	users.POST("/signup", container.UserHandler.SignUp, echomiddleware.BodyLimit(bodyLimitUserProfile), appmiddleware.RequireScope(domain.ExtensionScopeUserWrite))
 	users.GET("/me", container.UserHandler.GetMe, appmiddleware.RequireScope(domain.ExtensionScopeUserRead))
+	users.GET("/me/study-stats", container.AnswerHandler.GetStudyStats, appmiddleware.RequireScope(domain.ExtensionScopeUserRead))
 	users.PUT("/me/question-settings", container.UserHandler.UpdateQuestionSettings, echomiddleware.BodyLimit(bodyLimitUserSmall), appmiddleware.RequireScope(domain.ExtensionScopeUserWrite))
 	users.GET("/:id", container.UserHandler.GetUser, appmiddleware.RequireScope(domain.ExtensionScopeUserRead))
 	users.PUT("/me", container.UserHandler.UpdateProfile, echomiddleware.BodyLimit(bodyLimitUserProfile), appmiddleware.RequireScope(domain.ExtensionScopeUserWrite))

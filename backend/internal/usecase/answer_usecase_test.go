@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/shout/ai-study-tool/backend/internal/domain"
@@ -20,6 +21,10 @@ func (m *mockAnswerRepository) Upsert(ctx context.Context, input domain.AnswerUp
 func (m *mockAnswerRepository) UpsertAndUpdateStats(ctx context.Context, input domain.AnswerUpsertInput) (*domain.Answer, error) {
 	m.upsertInput = &input
 	return &domain.Answer{IsCorrect: input.IsCorrect}, nil
+}
+
+func (m *mockAnswerRepository) GetStudyStats(ctx context.Context, userID string, now time.Time) (domain.StudyStats, error) {
+	return domain.StudyStats{}, nil
 }
 
 type mockAnswerQuestionRepository struct {

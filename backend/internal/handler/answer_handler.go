@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -20,6 +21,7 @@ type AnswerHandler struct {
 
 type AnswerUsecase interface {
 	SubmitAnswer(ctx context.Context, input usecase.SubmitAnswerInput) (*usecase.SubmitAnswerResult, error)
+	GetStudyStats(ctx context.Context, userID string) (domain.StudyStats, error)
 }
 
 func NewAnswerHandler(au AnswerUsecase, userUsecase usecase.UserUsecaseInterface, questionSyncUsecase QuestionSyncUsecase) *AnswerHandler {
@@ -75,4 +77,19 @@ func (h *AnswerHandler) SubmitAnswer(c echo.Context) error {
 		CorrectAnswer: result.CorrectAnswer,
 		Explanation:   result.Explanation,
 	})
+}
+
+func (h *AnswerHandler) GetStudyStats(c echo.Context) error {
+	user, err := resolveCurrentUser(c, h.userUsecase, "answer")
+	if err != nil {
+		return err
+	}
+
+	stats, err := h.answerUsecase.GetStudyStats(c.Request().Context(), user.ID.String())
+	if err != nil {
+		slog.Error("answer_handler_error", "operation", "get_study_stats", "user_id", user.ID.String(), "error", err)
+		return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
+	}
+
+	return c.JSON(http.StatusOK, dto.ToStudyStatsResponse(stats))
 }

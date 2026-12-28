@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/shout/ai-study-tool/backend/internal/domain"
@@ -102,11 +103,51 @@ WHERE id = $1`, inputQuestionID, answerDelta, correctDelta); err != nil {
 		return nil, fmt.Errorf("answer repo: update stats: %w", err)
 	}
 
+	if _, err := tx.ExecContext(ctx, `
+INSERT INTO user_study_days (user_id, study_date)
+VALUES ($1, $2)
+ON CONFLICT (user_id, study_date) DO NOTHING`, userID, questionBudgetDate(answer.UpdatedAt)); err != nil {
+		return nil, fmt.Errorf("answer repo: insert study day: %w", err)
+	}
+
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("answer repo: commit: %w", err)
 	}
 
 	return toDomainAnswer(answer), nil
+}
+
+func (r *answerRepository) GetStudyStats(ctx context.Context, userID string, now time.Time) (domain.StudyStats, error) {
+	parsedUserID, err := parseAnswerUUID(userID)
+	if err != nil {
+		return domain.StudyStats{}, fmt.Errorf("answer repo: parse user id: %w", err)
+	}
+
+	today := questionBudgetDate(now)
+	var stats domain.StudyStats
+	// In consecutive dates, "date + row number (newest first)" stays the same value.
+	// So the newest run is the rows that share this value with the newest date.
+	// The run counts only when it reaches today or yesterday.
+	err = r.db.QueryRowContext(ctx, `
+WITH study_days AS (
+    SELECT
+        study_date,
+        study_date + (ROW_NUMBER() OVER (ORDER BY study_date DESC))::int AS run_key
+    FROM user_study_days
+    WHERE user_id = $1
+      AND study_date <= $2::date
+)
+SELECT
+    (SELECT COUNT(*) FROM answers WHERE user_id = $1 AND updated_at >= $3 AND updated_at < $4),
+    (SELECT COUNT(*) FROM study_days
+     WHERE run_key = (SELECT run_key FROM study_days ORDER BY study_date DESC LIMIT 1)
+       AND (SELECT MAX(study_date) FROM study_days) >= $2::date - 1)`,
+		parsedUserID, today, today, today.AddDate(0, 0, 1),
+	).Scan(&stats.TodaySolvedCount, &stats.StreakDays)
+	if err != nil {
+		return domain.StudyStats{}, fmt.Errorf("answer repo: get study stats: %w", err)
+	}
+	return stats, nil
 }
 
 func answerStatDeltas(hadPreviousAnswer bool, previousCorrect bool, currentCorrect bool) (int, int) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/shout/ai-study-tool/backend/internal/domain"
 )
@@ -61,4 +62,12 @@ func (u *AnswerUsecase) SubmitAnswer(ctx context.Context, input SubmitAnswerInpu
 		CorrectAnswer: q.CorrectAnswer,
 		Explanation:   q.Explanation,
 	}, nil
+}
+
+func (u *AnswerUsecase) GetStudyStats(ctx context.Context, userID string) (domain.StudyStats, error) {
+	stats, err := u.answerRepo.GetStudyStats(ctx, userID, time.Now())
+	if err != nil {
+		return domain.StudyStats{}, fmt.Errorf("answer usecase: get study stats: %w", err)
+	}
+	return stats, nil
 }

@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import type { MeResponse } from "../types/user";
+import type { MeResponse, StudyStats } from "../types/user";
 
 export async function signUpBackendUser(username: string): Promise<MeResponse> {
   const res = await apiClient.post<MeResponse>("/users/signup", { username });
@@ -8,6 +8,11 @@ export async function signUpBackendUser(username: string): Promise<MeResponse> {
 
 export async function getMe(): Promise<MeResponse> {
   const res = await apiClient.get<MeResponse>("/users/me");
+  return res.data;
+}
+
+export async function getStudyStats(): Promise<StudyStats> {
+  const res = await apiClient.get<StudyStats>("/users/me/study-stats");
   return res.data;
 }
 

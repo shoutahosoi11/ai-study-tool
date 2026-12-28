@@ -1,6 +1,9 @@
 package domain
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 type AnswerUpsertInput struct {
 	UserID     string
@@ -12,4 +15,5 @@ type AnswerUpsertInput struct {
 type AnswerRepository interface {
 	Upsert(ctx context.Context, input AnswerUpsertInput) (*Answer, error)
 	UpsertAndUpdateStats(ctx context.Context, input AnswerUpsertInput) (*Answer, error)
+	GetStudyStats(ctx context.Context, userID string, now time.Time) (StudyStats, error)
 }
