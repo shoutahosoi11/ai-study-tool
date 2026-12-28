@@ -5,6 +5,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { apiClient } from "./api/client";
+import { currentTab } from "./components/layout/navigation";
+import { EmptyState } from "./components/timeline/EmptyState";
 import { clearFollowLists } from "./hooks/useFollowListStore";
 
 vi.mock("./api/auth", () => ({
@@ -1068,4 +1070,164 @@ describe("while a follow request is still running", () => {
 
     expect(readRowButtons()).toEqual({ b: "フォローする" });
   });
+});
+
+// request に当たる次の1件を、answer を呼ぶまで返さない。
+function holdNext(request: string) {
+  const held = { answer: () => {} };
+  const next = intercept;
+  let isHeld = false;
+  intercept = (sent, apply) => {
+    if (sent !== request || isHeld) return next(sent, apply);
+    isHeld = true;
+    const data = apply();
+    return new Promise((resolve) => {
+      held.answer = () => resolve(data);
+    });
+  };
+  return held;
+}
+
+function failWith(status: number, prefix: string) {
+  const next = intercept;
+  intercept = async (request, apply) => {
+    if (request.startsWith(prefix)) throw httpError(status);
+    return next(request, apply);
+  };
+}
+
+function mainText() {
+  return container.querySelector("main")?.textContent ?? "";
+}
+
+describe("unfollow confirmation", () => {
+  it.each(["Enter", " "])("leaves the key %j to the focused button", async (key) => {
+    follow("me", "b");
+    await openPage("/users/user-b");
+    await click(findButton("フォロー中"));
+    const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+    await act(async () => void findButton("解除")!.dispatchEvent(event));
+    expect(event.defaultPrevented).toBe(false);
+  });
+});
+
+describe("my profile", () => {
+  it("shows the saved question count", async () => {
+    intercept = async (_request, apply) => ({ ...(apply() as object), default_question_count: 7 });
+    await openPage("/?tab=profile");
+    expect(container.querySelector("select")?.value).toBe("7");
+  });
+  it("shows a failure when the first load fails", async () => {
+    failWith(500, "get /users/me");
+    await openPage("/?tab=profile");
+    expect(mainText()).toContain("プロフィールの取得に失敗しました");
+  });
+  it("stays on screen when reading it again fails", async () => {
+    follow("b", "me");
+    await openPage("/users/user-me/followers");
+    const held = holdNext("post /users/user-b/follow");
+    await click(findRowButton("b"));
+    await moveTo("/?tab=profile");
+    failWith(500, "get /users/me");
+    await act(async () => held.answer());
+    expect(mainText()).toContain("bio of me");
+  });
+});
+
+describe("another person's profile", () => {
+  it.each([
+    [400, "見つかりません"],
+    [500, "プロフィールの取得に失敗しました"],
+  ])("answers a %i with its own message", async (status, message) => {
+    failWith(status, "get /users/user-b");
+    await openPage("/users/user-b");
+    expect(mainText()).toBe(message);
+  });
+  it("shows only the spinner while loading", async () => {
+    intercept = () => new Promise(() => {});
+    await openPage("/users/user-b");
+    expect(mainText()).toBe("");
+  });
+  it("changes the count by one even when reading it again fails", async () => {
+    follow("x", "b");
+    await openPage("/users/user-b");
+    failWith(500, "get /users/user-b");
+    await click(findButton("フォローする"));
+    expect(readCount("フォロワー")).toBe("2");
+    await click(findButton("フォロー中"));
+    await click(findButton("解除"));
+    expect(readCount("フォロワー")).toBe("1");
+  });
+  it("uses the display name for the avatar and shows no error", async () => {
+    displayNames.b = "Zoe";
+    await openPage("/users/user-b");
+    // 先頭の Z は、画像がないときのアイコンの頭文字。
+    expect(mainText()).toContain("ZZoe");
+    expect(container.querySelector('main [role="alert"]')).toBeNull();
+  });
+});
+
+describe("lists", () => {
+  it.each([
+    ["following", "フォロー中"],
+    ["followers", "フォロワー"],
+  ])("titles the %s list", async (kind, title) => {
+    await openPage(`/users/user-a/${kind}`);
+    expect(container.querySelector("main h2")?.textContent).toBe(title);
+  });
+  it("says a malformed user is not found, as an alert and without rows", async () => {
+    failWith(400, "get /users/user-a/followers");
+    await openPage("/users/user-a/followers");
+    expect(container.querySelector('main [role="alert"]')?.textContent).toBe("見つかりません");
+    expect(readRows()).toEqual([]);
+  });
+  it("shows no error on a list opened again", async () => {
+    follow("b", "a");
+    await openPage("/users/user-a");
+    await click(findLink("フォロワー"));
+    await goBack();
+    await moveInHistory(1);
+    expect(readRows()).toEqual(["b"]);
+    expect(container.querySelector('main [role="alert"]')).toBeNull();
+  });
+  it("shows nobody twice when an answer arrives after leaving and reading more again", async () => {
+    for (const name of numberedNames(25, 1).reverse()) follow(name, "a");
+    await openPage("/users/user-a");
+    await click(findLink("フォロワー"));
+    const held = holdNext("get /users/user-a/followers");
+    await click(findMoreButton());
+    await goBack();
+    await moveInHistory(1);
+    await click(findMoreButton());
+    await act(async () => held.answer());
+    expect(readRows()).toEqual(numberedNames(25, 1));
+  });
+  it("keeps the browser's position on the screen it goes back to", async () => {
+    await openPage("/users/user-a");
+    await click(findLink("フォロワー"));
+    await moveInHistory(-1, 300);
+    expect(window.scrollY).toBe(300);
+  });
+  it("keeps one row waiting when another row's request finishes first", async () => {
+    follow("b", "a");
+    follow("c", "a");
+    await openPage("/users/user-a/followers");
+    holdNext("post /users/user-b/follow");
+    await click(findRowButton("b"));
+    await click(findRowButton("c"));
+    expect(findRowButton("c")?.disabled).toBe(false);
+    expect(findRowButton("b")?.disabled).toBe(true);
+  });
+});
+
+it("selects the menu only on the main screen", () => {
+  expect(currentTab("/", "")).toBe("timeline");
+  expect(currentTab("/", "?tab=profile")).toBe("profile");
+  expect(currentTab("/users/user-a", "?tab=profile")).toBeNull();
+});
+
+it("shows the description of an empty state", async () => {
+  root = createRoot(container);
+  await act(async () => root.render(<EmptyState title="t" description="説明" />));
+  expect(container.textContent).toContain("説明");
 });
