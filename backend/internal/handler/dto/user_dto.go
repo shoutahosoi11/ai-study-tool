@@ -43,6 +43,22 @@ type MeResponse struct {
 	DefaultQuestionCount int16  `json:"default_question_count"`
 }
 
+// MeProfileResponse is MeResponse with follow counts, returned only by GET /users/me.
+type MeProfileResponse struct {
+	MeResponse
+	FollowerCount  int64 `json:"follower_count"`
+	FollowingCount int64 `json:"following_count"`
+}
+
+// UserProfileResponse is the public profile returned by GET /users/:id.
+type UserProfileResponse struct {
+	PublicUserProfileResponse
+	FollowerCount  int64 `json:"follower_count"`
+	FollowingCount int64 `json:"following_count"`
+	IsFollowing    bool  `json:"is_following"`
+	IsMe           bool  `json:"is_me"`
+}
+
 type UpdateQuestionSettingsRequest struct {
 	DefaultQuestionCount int16 `json:"default_question_count"`
 }
@@ -66,5 +82,23 @@ func ToMeResponse(user *domain.User) MeResponse {
 		PublicUserProfileResponse: ToPublicUserProfileResponse(user),
 		Plan:                      user.Plan,
 		DefaultQuestionCount:      user.DefaultQuestionCount,
+	}
+}
+
+func ToMeProfileResponse(user *domain.User, stats *domain.FollowStats) MeProfileResponse {
+	return MeProfileResponse{
+		MeResponse:     ToMeResponse(user),
+		FollowerCount:  stats.FollowerCount,
+		FollowingCount: stats.FollowingCount,
+	}
+}
+
+func ToUserProfileResponse(user *domain.User, stats *domain.FollowStats, isMe bool) UserProfileResponse {
+	return UserProfileResponse{
+		PublicUserProfileResponse: ToPublicUserProfileResponse(user),
+		FollowerCount:             stats.FollowerCount,
+		FollowingCount:            stats.FollowingCount,
+		IsFollowing:               stats.IsFollowing,
+		IsMe:                      isMe,
 	}
 }

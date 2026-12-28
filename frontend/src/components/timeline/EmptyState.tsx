@@ -1,6 +1,6 @@
 type Props = {
   title: string;
-  description: string;
+  description?: string;
 };
 
 export function EmptyState({ title, description }: Props) {
@@ -10,7 +10,7 @@ export function EmptyState({ title, description }: Props) {
         +
       </span>
       <strong>{title}</strong>
-      <span>{description}</span>
+      {description && <span>{description}</span>}
     </div>
   );
 }

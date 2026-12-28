@@ -3,9 +3,11 @@ package persistence
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 	"github.com/shout/ai-study-tool/backend/internal/domain"
 	"github.com/shout/ai-study-tool/backend/internal/repository/sqlcgen"
 )
@@ -38,6 +40,11 @@ func (r *socialRepository) Follow(ctx context.Context, followerID, followeeID st
 		FolloweeID: parsedFolloweeID,
 	})
 	if err != nil {
+		var pqErr *pq.Error
+		// follows の外部キー違反は、相手の利用者がいないとき。
+		if errors.As(err, &pqErr) && pqErr.Code == "23503" {
+			return fmt.Errorf("social repo: follow insert: %w", domain.ErrNotFound)
+		}
 		return fmt.Errorf("social repo: follow insert: %w", err)
 	}
 
@@ -55,12 +62,23 @@ func (r *socialRepository) Unfollow(ctx context.Context, followerID, followeeID 
 		return fmt.Errorf("social repo: parse followee id: %w", err)
 	}
 
-	_, err = r.queries.UnfollowUser(ctx, sqlcgen.UnfollowUserParams{
+	deleted, err := r.queries.UnfollowUser(ctx, sqlcgen.UnfollowUserParams{
 		FollowerID: parsedFollowerID,
 		FolloweeID: parsedFolloweeID,
 	})
 	if err != nil {
 		return fmt.Errorf("social repo: unfollow delete: %w", err)
+	}
+
+	// 何も消えないのは、解除済み（成功）か、相手の利用者がいないとき。
+	if deleted == 0 {
+		var exists bool
+		if err := r.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM users WHERE id = $1)`, parsedFolloweeID).Scan(&exists); err != nil {
+			return fmt.Errorf("social repo: unfollow check user: %w", err)
+		}
+		if !exists {
+			return fmt.Errorf("social repo: unfollow: %w", domain.ErrNotFound)
+		}
 	}
 
 	return nil
@@ -246,4 +264,106 @@ func (r *socialRepository) withTx(ctx context.Context, fn func(tx *sql.Tx) error
 
 func parseSocialUUID(value string) (uuid.UUID, error) {
 	return uuid.Parse(value)
+}
+
+func (r *socialRepository) GetFollowStats(ctx context.Context, viewerID, userID string) (*domain.FollowStats, error) {
+	parsedViewerID, err := parseSocialUUID(viewerID)
+	if err != nil {
+		return nil, fmt.Errorf("social repo: parse viewer id: %w", err)
+	}
+
+	parsedUserID, err := parseSocialUUID(userID)
+	if err != nil {
+		return nil, fmt.Errorf("social repo: parse user id for follow stats: %w", err)
+	}
+
+	row, err := r.queries.GetFollowStats(ctx, sqlcgen.GetFollowStatsParams{
+		ViewerID: parsedViewerID,
+		UserID:   parsedUserID,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("social repo: follow stats query: %w", err)
+	}
+
+	return &domain.FollowStats{
+		FollowerCount:  row.FollowerCount,
+		FollowingCount: row.FollowingCount,
+		IsFollowing:    row.IsFollowing,
+	}, nil
+}
+
+func (r *socialRepository) ListFollowing(ctx context.Context, input domain.ListFollowsInput) ([]*domain.FollowListUser, error) {
+	params, err := followListParams(input)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := r.queries.ListFollowing(ctx, params)
+	if err != nil {
+		return nil, fmt.Errorf("social repo: list following query: %w", err)
+	}
+
+	users := make([]*domain.FollowListUser, 0, len(rows))
+	for _, row := range rows {
+		users = append(users, toFollowListUser(row))
+	}
+
+	return users, nil
+}
+
+func (r *socialRepository) ListFollowers(ctx context.Context, input domain.ListFollowsInput) ([]*domain.FollowListUser, error) {
+	params, err := followListParams(input)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := r.queries.ListFollowers(ctx, sqlcgen.ListFollowersParams(params))
+	if err != nil {
+		return nil, fmt.Errorf("social repo: list followers query: %w", err)
+	}
+
+	users := make([]*domain.FollowListUser, 0, len(rows))
+	for _, row := range rows {
+		users = append(users, toFollowListUser(sqlcgen.ListFollowingRow(row)))
+	}
+
+	return users, nil
+}
+
+func followListParams(input domain.ListFollowsInput) (sqlcgen.ListFollowingParams, error) {
+	viewerID, err := parseSocialUUID(input.ViewerID)
+	if err != nil {
+		return sqlcgen.ListFollowingParams{}, fmt.Errorf("social repo: parse viewer id for follow list: %w", err)
+	}
+
+	userID, err := parseSocialUUID(input.UserID)
+	if err != nil {
+		return sqlcgen.ListFollowingParams{}, fmt.Errorf("social repo: parse user id for follow list: %w", err)
+	}
+
+	params := sqlcgen.ListFollowingParams{
+		ViewerID: viewerID,
+		UserID:   userID,
+		RowLimit: int32(input.Limit),
+	}
+	if input.After != nil {
+		afterUserID, err := parseSocialUUID(input.After.UserID)
+		if err != nil {
+			return sqlcgen.ListFollowingParams{}, fmt.Errorf("social repo: parse cursor user id for follow list: %w", err)
+		}
+		params.AfterFollowedAt = sql.NullTime{Time: input.After.FollowedAt, Valid: true}
+		params.AfterUserID = uuid.NullUUID{UUID: afterUserID, Valid: true}
+	}
+	return params, nil
+}
+
+func toFollowListUser(row sqlcgen.ListFollowingRow) *domain.FollowListUser {
+	return &domain.FollowListUser{
+		ID:          row.ID.String(),
+		Username:    row.Username,
+		DisplayName: row.DisplayName,
+		AvatarURL:   fromNullString(row.AvatarUrl),
+		IsFollowing: row.IsFollowing,
+		FollowedAt:  row.FollowedAt,
+	}
 }

@@ -16,3 +16,17 @@ type CommentResponse struct {
 	Content     string    `json:"content"`
 	CreatedAt   time.Time `json:"created_at"`
 }
+
+type FollowListUserResponse struct {
+	ID          string  `json:"id"`
+	Username    string  `json:"username"`
+	DisplayName string  `json:"display_name"`
+	AvatarURL   *string `json:"avatar_url,omitempty"`
+	IsFollowing bool    `json:"is_following"`
+	IsMe        bool    `json:"is_me"`
+}
+
+type FollowListResponse struct {
+	Users      []FollowListUserResponse `json:"users"`
+	NextCursor string                   `json:"next_cursor,omitempty"`
+}

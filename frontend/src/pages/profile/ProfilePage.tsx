@@ -1,18 +1,14 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { getMe, updateQuestionSettings } from "../../api/users";
 import { signOutUser } from "../../api/auth";
 import { DeleteAccountModal } from "./DeleteAccountModal";
-import { Avatar } from "../../components/common/Avatar";
+import { ProfileSummary } from "./ProfileSummary";
 import { Button } from "../../components/common/Button";
 import { Spinner } from "../../components/common/Spinner";
+import { useFollowListStore } from "../../hooks/useFollowListStore";
 import { theme } from "../../theme";
-import type { MeResponse } from "../../types/user";
-
-type UserProfile = MeResponse & {
-  follower_count?: number;
-  following_count?: number;
-};
+import type { MeProfileResponse } from "../../types/user";
 
 function resolveDefaultQuestionCount(value?: number) {
   return typeof value === "number" ? value : 3;
@@ -20,27 +16,46 @@ function resolveDefaultQuestionCount(value?: number) {
 
 export function ProfilePage() {
   const navigate = useNavigate();
-  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [profile, setProfile] = useState<MeProfileResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [defaultQuestionCount, setDefaultQuestionCount] = useState(3);
   const [savingSettings, setSavingSettings] = useState(false);
   const [settingsMessage, setSettingsMessage] = useState("");
   const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const followChangeCount = useFollowListStore((state) => state.followChangeCount);
+  const hasShownSettings = useRef(false);
 
-  useEffect(function () {
-    getMe()
-      .then(function (res) {
-        setProfile(res);
-        setDefaultQuestionCount(resolveDefaultQuestionCount(res.default_question_count));
-      })
-      .catch(function () {
-        setError("プロフィールの取得に失敗しました");
-      })
-      .finally(function () {
-        setLoading(false);
-      });
-  }, []);
+  // 最初の読み込みと、フォローや解除が成功するたびの読み直し。
+  useEffect(
+    function () {
+      let ignore = false;
+      getMe()
+        .then(function (res) {
+          if (ignore) return;
+          // 読み直しでは人数だけ替えて、選んでいる途中の出題数は残す。
+          setProfile(function (current) {
+            return current
+              ? { ...current, follower_count: res.follower_count, following_count: res.following_count }
+              : res;
+          });
+          if (!hasShownSettings.current) {
+            hasShownSettings.current = true;
+            setDefaultQuestionCount(resolveDefaultQuestionCount(res.default_question_count));
+          }
+        })
+        .catch(function () {
+          if (!ignore) setError("プロフィールの取得に失敗しました");
+        })
+        .finally(function () {
+          if (!ignore) setLoading(false);
+        });
+      return function () {
+        ignore = true;
+      };
+    },
+    [followChangeCount],
+  );
 
   async function handleSignOut() {
     await signOutUser();
@@ -63,7 +78,10 @@ export function ProfilePage() {
     setSavingSettings(true);
     try {
       const updated = await updateQuestionSettings(defaultQuestionCount);
-      setProfile(updated);
+      // 保存の応答にはフォローの人数がないので、今の値を残して上書きする。
+      setProfile(function (current) {
+        return current && { ...current, ...updated };
+      });
       setDefaultQuestionCount(resolveDefaultQuestionCount(updated.default_question_count));
       setSettingsMessage("既定の出題数を保存しました");
     } catch {
@@ -81,7 +99,8 @@ export function ProfilePage() {
     );
   }
 
-  if (error) {
+  // 読み直しの失敗では、今の表示を残す。
+  if (error && !profile) {
     return <p style={{ color: theme.colors.danger, padding: theme.spacing.md }}>{error}</p>;
   }
 
@@ -92,26 +111,7 @@ export function ProfilePage() {
       </h2>
       {profile && (
         <div style={{ display: "flex", flexDirection: "column", gap: theme.spacing.lg }}>
-          <div style={{ display: "flex", alignItems: "center", gap: theme.spacing.md }}>
-            <Avatar name={profile.display_name || profile.username} src={profile.avatar_url} size={64} />
-            <div>
-              <p style={{ margin: 0, fontWeight: 700, fontSize: theme.fontSize.lg }}>{profile.display_name}</p>
-              <p style={{ margin: 0, color: theme.colors.secondary, fontSize: theme.fontSize.sm }}>@{profile.username}</p>
-            </div>
-          </div>
-          {profile.bio && (
-            <p style={{ margin: 0, fontSize: theme.fontSize.sm }}>{profile.bio}</p>
-          )}
-          <div style={{ display: "flex", gap: theme.spacing.xl }}>
-            <div>
-              <span style={{ fontWeight: 700 }}>{profile.following_count ?? 0}</span>
-              <span style={{ color: theme.colors.secondary, fontSize: theme.fontSize.sm, marginLeft: theme.spacing.xs }}>フォロー</span>
-            </div>
-            <div>
-              <span style={{ fontWeight: 700 }}>{profile.follower_count ?? 0}</span>
-              <span style={{ color: theme.colors.secondary, fontSize: theme.fontSize.sm, marginLeft: theme.spacing.xs }}>フォロワー</span>
-            </div>
-          </div>
+          <ProfileSummary profile={profile} />
           <div
             style={{
               display: "flex",

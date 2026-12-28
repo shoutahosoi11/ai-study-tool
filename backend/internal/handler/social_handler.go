@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -29,6 +30,8 @@ type SocialUsecase interface {
 	Unrepost(ctx context.Context, userID, postID string) error
 	CreateComment(ctx context.Context, comment *domain.Comment) (*domain.Comment, error)
 	ListComments(ctx context.Context, postID string, limit, offset int) ([]*domain.Comment, error)
+	ListFollowing(ctx context.Context, viewerID, userID, cursor string, limit int) (*domain.FollowListPage, error)
+	ListFollowers(ctx context.Context, viewerID, userID, cursor string, limit int) (*domain.FollowListPage, error)
 }
 
 type SocialPostUsecase interface {
@@ -79,11 +82,13 @@ func (h *SocialHandler) Follow(c echo.Context) error {
 	if targetID == "" {
 		return echo.NewHTTPError(http.StatusBadRequest, "user id is required")
 	}
-	if _, err := uuid.Parse(targetID); err != nil {
+	targetUUID, err := uuid.Parse(targetID)
+	if err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid user id")
 	}
-	if err := h.socialUsecase.Follow(c.Request().Context(), userID, targetID); err != nil {
-		return h.socialError(err)
+	// 大文字などの表記でも自分と判定できるように、正規の形で渡す。
+	if err := h.socialUsecase.Follow(c.Request().Context(), userID, targetUUID.String()); err != nil {
+		return h.socialError("follow", err)
 	}
 	return c.JSON(http.StatusOK, map[string]string{"status": "followed"})
 }
@@ -97,13 +102,62 @@ func (h *SocialHandler) Unfollow(c echo.Context) error {
 	if targetID == "" {
 		return echo.NewHTTPError(http.StatusBadRequest, "user id is required")
 	}
-	if _, err := uuid.Parse(targetID); err != nil {
+	targetUUID, err := uuid.Parse(targetID)
+	if err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid user id")
 	}
-	if err := h.socialUsecase.Unfollow(c.Request().Context(), userID, targetID); err != nil {
-		return h.socialError(err)
+	// 大文字などの表記でも自分と判定できるように、正規の形で渡す。
+	if err := h.socialUsecase.Unfollow(c.Request().Context(), userID, targetUUID.String()); err != nil {
+		return h.socialError("unfollow", err)
 	}
 	return c.JSON(http.StatusOK, map[string]string{"status": "unfollowed"})
+}
+
+func (h *SocialHandler) ListFollowing(c echo.Context) error {
+	return h.respondFollowList(c, h.socialUsecase.ListFollowing)
+}
+
+func (h *SocialHandler) ListFollowers(c echo.Context) error {
+	return h.respondFollowList(c, h.socialUsecase.ListFollowers)
+}
+
+func (h *SocialHandler) respondFollowList(
+	c echo.Context,
+	listFollows func(ctx context.Context, viewerID, userID, cursor string, limit int) (*domain.FollowListPage, error),
+) error {
+	viewerID, err := h.currentUserID(c)
+	if err != nil {
+		return err
+	}
+	userID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid user id")
+	}
+	// いない人の一覧を、0人の一覧と区別する。
+	if _, err := h.userUsecase.GetByID(c.Request().Context(), userID); err != nil {
+		return h.socialError("list_follows", err)
+	}
+
+	limit, _ := strconv.Atoi(c.QueryParam("limit"))
+
+	page, err := listFollows(c.Request().Context(), viewerID, userID.String(), c.QueryParam("cursor"), limit)
+	if err != nil {
+		return h.socialError("list_follows", err)
+	}
+
+	users := make([]dto.FollowListUserResponse, 0, len(page.Users))
+	for _, user := range page.Users {
+		users = append(users, dto.FollowListUserResponse{
+			ID:          user.ID,
+			Username:    user.Username,
+			DisplayName: user.DisplayName,
+			AvatarURL:   user.AvatarURL,
+			IsFollowing: user.IsFollowing,
+			IsMe:        user.ID == viewerID,
+		})
+	}
+
+	return c.JSON(http.StatusOK, dto.FollowListResponse{Users: users, NextCursor: page.NextCursor})
 }
 
 func (h *SocialHandler) Like(c echo.Context) error {
@@ -119,7 +173,7 @@ func (h *SocialHandler) Like(c echo.Context) error {
 		return err
 	}
 	if err := h.socialUsecase.Like(c.Request().Context(), userID, postID); err != nil {
-		return h.socialError(err)
+		return h.socialError("like", err)
 	}
 	return c.JSON(http.StatusOK, map[string]string{"status": "liked"})
 }
@@ -137,7 +191,7 @@ func (h *SocialHandler) Unlike(c echo.Context) error {
 		return err
 	}
 	if err := h.socialUsecase.Unlike(c.Request().Context(), userID, postID); err != nil {
-		return h.socialError(err)
+		return h.socialError("unlike", err)
 	}
 	return c.JSON(http.StatusOK, map[string]string{"status": "unliked"})
 }
@@ -155,7 +209,7 @@ func (h *SocialHandler) Repost(c echo.Context) error {
 		return err
 	}
 	if err := h.socialUsecase.Repost(c.Request().Context(), userID, postID); err != nil {
-		return h.socialError(err)
+		return h.socialError("repost", err)
 	}
 	return c.JSON(http.StatusOK, map[string]string{"status": "reposted"})
 }
@@ -173,7 +227,7 @@ func (h *SocialHandler) Unrepost(c echo.Context) error {
 		return err
 	}
 	if err := h.socialUsecase.Unrepost(c.Request().Context(), userID, postID); err != nil {
-		return h.socialError(err)
+		return h.socialError("unrepost", err)
 	}
 	return c.JSON(http.StatusOK, map[string]string{"status": "unreposted"})
 }
@@ -199,7 +253,7 @@ func (h *SocialHandler) CreateComment(c echo.Context) error {
 		Content: req.Content,
 	})
 	if err != nil {
-		return h.socialError(err)
+		return h.socialError("create_comment", err)
 	}
 
 	return c.JSON(http.StatusCreated, toCommentResponse(comment))
@@ -219,7 +273,7 @@ func (h *SocialHandler) ListComments(c echo.Context) error {
 
 	comments, err := h.socialUsecase.ListComments(c.Request().Context(), postID, limit, offset)
 	if err != nil {
-		return h.socialError(err)
+		return h.socialError("list_comments", err)
 	}
 
 	responses := make([]dto.CommentResponse, 0, len(comments))
@@ -234,13 +288,14 @@ func (h *SocialHandler) ListComments(c echo.Context) error {
 	})
 }
 
-func (h *SocialHandler) socialError(err error) error {
+func (h *SocialHandler) socialError(operation string, err error) error {
 	if errors.Is(err, domain.ErrNotFound) {
 		return echo.NewHTTPError(http.StatusNotFound, "not found")
 	}
 	if strings.HasPrefix(err.Error(), "validation:") {
 		return echo.NewHTTPError(http.StatusBadRequest, strings.TrimPrefix(err.Error(), "validation: "))
 	}
+	slog.Error("social_handler_error", "operation", operation, "error", err)
 	return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
 }
 

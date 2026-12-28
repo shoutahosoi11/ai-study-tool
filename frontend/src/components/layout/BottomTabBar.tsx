@@ -1,15 +1,10 @@
 import { useLocation, useNavigate } from "react-router-dom";
-import { navItems } from "./navigation";
-
-function currentTab(search: string) {
-  const params = new URLSearchParams(search);
-  return params.get("tab") ?? "timeline";
-}
+import { currentTab, navItems } from "./navigation";
 
 export function BottomTabBar() {
   const navigate = useNavigate();
   const location = useLocation();
-  const activeTab = currentTab(location.search);
+  const activeTab = currentTab(location.pathname, location.search);
 
   return (
     <nav className="bottom-tab-bar" aria-label="モバイルナビゲーション">

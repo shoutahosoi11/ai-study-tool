@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -24,14 +25,19 @@ const (
 	maxBioLength       = 300
 )
 
+type followStatsReader interface {
+	GetFollowStats(ctx context.Context, viewerID, userID string) (*domain.FollowStats, error)
+}
+
 // ユーザーデータに関する処理をするための部品などをまとめたファイル
 type UserHandler struct {
 	userUsecase     usecase.UserUsecaseInterface
 	accountDeletion *usecase.AccountDeletionUsecase
+	followStats     followStatsReader
 }
 
-func NewUserHandler(userUsecase usecase.UserUsecaseInterface, accountDeletion *usecase.AccountDeletionUsecase) *UserHandler {
-	return &UserHandler{userUsecase: userUsecase, accountDeletion: accountDeletion}
+func NewUserHandler(userUsecase usecase.UserUsecaseInterface, accountDeletion *usecase.AccountDeletionUsecase, followStats followStatsReader) *UserHandler {
+	return &UserHandler{userUsecase: userUsecase, accountDeletion: accountDeletion, followStats: followStats}
 }
 
 // DeleteMe は認証中ユーザーのアカウントと全データを削除する（退会）。
@@ -97,7 +103,12 @@ func (h *UserHandler) GetMe(c echo.Context) error {
 		return err
 	}
 
-	return c.JSON(http.StatusOK, dto.ToMeResponse(user))
+	stats, err := h.readFollowStats(c, user.ID, user.ID)
+	if err != nil {
+		return err
+	}
+
+	return c.JSON(http.StatusOK, dto.ToMeProfileResponse(user, stats))
 }
 
 func (h *UserHandler) GetUser(c echo.Context) error {
@@ -116,7 +127,25 @@ func (h *UserHandler) GetUser(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
 	}
 
-	return c.JSON(http.StatusOK, dto.ToPublicUserProfileResponse(user))
+	me, err := resolveCurrentUser(c, h.userUsecase, "user getUser")
+	if err != nil {
+		return err
+	}
+	stats, err := h.readFollowStats(c, me.ID, user.ID)
+	if err != nil {
+		return err
+	}
+
+	return c.JSON(http.StatusOK, dto.ToUserProfileResponse(user, stats, me.ID == user.ID))
+}
+
+func (h *UserHandler) readFollowStats(c echo.Context, viewerID, userID uuid.UUID) (*domain.FollowStats, error) {
+	stats, err := h.followStats.GetFollowStats(c.Request().Context(), viewerID.String(), userID.String())
+	if err != nil {
+		slog.Error("user_handler_error", "operation", "get_follow_stats", "user_id", userID.String(), "error", err)
+		return nil, echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
+	}
+	return stats, nil
 }
 
 func (h *UserHandler) UpdateProfile(c echo.Context) error {

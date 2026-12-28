@@ -220,7 +220,7 @@ func NewContainer(db *sql.DB) (*Container, error) {
 		return nil, err
 	}
 	accountDeletionUsecase := usecase.NewAccountDeletionUsecase(userAccountDeleter, sessionCookieClient)
-	userHandler := handler.NewUserHandler(userUsecase, accountDeletionUsecase)
+	userHandler := handler.NewUserHandler(userUsecase, accountDeletionUsecase, socialUsecase)
 	postHandler := handler.NewPostHandler(postUsecase, userUsecase)
 	questionHandler := handler.NewQuestionHandler(questionUsecase, questionSyncUsecase, userUsecase, manualGenerationUsecase)
 	answerHandler := handler.NewAnswerHandler(answerUsecase, userUsecase, questionSyncUsecase)

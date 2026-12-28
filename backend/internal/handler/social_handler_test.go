@@ -49,6 +49,14 @@ func (s *stubSocialUsecase) ListComments(ctx context.Context, postID string, lim
 	return nil, nil
 }
 
+func (s *stubSocialUsecase) ListFollowing(ctx context.Context, viewerID, userID, cursor string, limit int) (*domain.FollowListPage, error) {
+	return &domain.FollowListPage{}, nil
+}
+
+func (s *stubSocialUsecase) ListFollowers(ctx context.Context, viewerID, userID, cursor string, limit int) (*domain.FollowListPage, error) {
+	return &domain.FollowListPage{}, nil
+}
+
 type stubSocialPostUsecase struct {
 	err error
 }
