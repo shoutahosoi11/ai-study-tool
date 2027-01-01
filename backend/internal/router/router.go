@@ -36,6 +36,7 @@ const (
 	bodyLimitManualGenerate   = "4K"   // manual generation options.
 	bodyLimitQuestionWrite    = "8K"   // save/answer lightweight writes.
 	bodyLimitQuestionAnswer   = "4K"   // answer submission.
+	bodyLimitSavedNote        = "16K"  // new and original note; old notes can be longer than the limit.
 	bodyLimitTokenAward       = "2K"   // legacy dev/test ad reward path.
 	bodyLimitWebhookStripe    = "1M"   // Stripe raw webhook payload.
 	bodyLimitAdminSmall       = "4K"   // admin operation payloads.
@@ -221,6 +222,7 @@ func registerQuestionRoutes(
 	questions.POST("/sync", container.QuestionHandler.SyncStock, echomiddleware.BodyLimit(bodyLimitQuestionSync), appmiddleware.RequireScope(domain.ExtensionScopeQuestionGenerate), generationRateLimit)
 	questions.POST("/generate/manual", container.QuestionHandler.ManualGenerate, echomiddleware.BodyLimit(bodyLimitManualGenerate), appmiddleware.RequireScope(domain.ExtensionScopeQuestionGenerate), generationRateLimit)
 	questions.POST("/:id/save", container.QuestionHandler.SaveQuestion, echomiddleware.BodyLimit(bodyLimitQuestionWrite), appmiddleware.RequireScope(domain.ExtensionScopeQuestionWrite))
+	questions.PUT("/:id/note", container.QuestionHandler.UpdateSavedQuestionNote, echomiddleware.BodyLimit(bodyLimitSavedNote), appmiddleware.RequireScope(domain.ExtensionScopeQuestionWrite))
 	questions.POST("/:id/answer", container.AnswerHandler.SubmitAnswer, echomiddleware.BodyLimit(bodyLimitQuestionAnswer), appmiddleware.RequireScope(domain.ExtensionScopeQuestionWrite))
 }
 

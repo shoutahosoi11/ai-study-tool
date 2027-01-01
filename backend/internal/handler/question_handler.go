@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -33,6 +34,7 @@ type QuestionUsecase interface {
 	ListIncorrectQuestions(ctx context.Context, userID string, limit int) ([]*domain.IncorrectQuestion, error)
 	ListPreparedQuestions(ctx context.Context, input domain.GenerateQuestionsInput) ([]*domain.Question, error)
 	SaveQuestion(ctx context.Context, userID string, questionID string, note string) error
+	UpdateSavedQuestionNote(ctx context.Context, userID, questionID, note, originalNote string) (string, error)
 }
 
 type QuestionSyncUsecase interface {
@@ -84,7 +86,13 @@ func (h *QuestionHandler) ListSaved(c echo.Context) error {
 		return err
 	}
 
-	savedQuestions, err := h.questionUsecase.ListSavedQuestions(c.Request().Context(), user.ID.String(), defaultQuestionHistoryLimit)
+	limit := defaultQuestionHistoryLimit
+	if c.QueryParam("all") == "true" {
+		// The repository turns a limit of 0 or less into 50, so ask for the largest one.
+		limit = math.MaxInt32
+	}
+
+	savedQuestions, err := h.questionUsecase.ListSavedQuestions(c.Request().Context(), user.ID.String(), limit)
 	if err != nil {
 		slog.Error("question_handler_error", "operation", "list_saved", "user_id", user.ID.String(), "error", err)
 		return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
@@ -308,9 +316,6 @@ func (h *QuestionHandler) SaveQuestion(c echo.Context) error {
 		if errors.Is(err, domain.ErrNotFound) {
 			return echo.NewHTTPError(http.StatusNotFound, "question not found")
 		}
-		if errors.Is(err, domain.ErrForbidden) {
-			return echo.NewHTTPError(http.StatusForbidden, "question notes are only available for your own questions")
-		}
 		slog.Error("question_handler_error", "operation", "save_question", "user_id", user.ID.String(), "question_id", questionID, "error", err)
 		return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
 	}
@@ -319,6 +324,47 @@ func (h *QuestionHandler) SaveQuestion(c echo.Context) error {
 		QuestionID: questionID,
 		Note:       note,
 		Saved:      true,
+	})
+}
+
+func (h *QuestionHandler) UpdateSavedQuestionNote(c echo.Context) error {
+	user, err := h.currentUser(c)
+	if err != nil {
+		return err
+	}
+
+	questionID := c.Param("id")
+	if _, err := uuid.Parse(questionID); err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid question id")
+	}
+
+	req := new(dto.UpdateSavedQuestionNoteRequest)
+	if err := c.Bind(req); err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body")
+	}
+
+	note, err := h.questionUsecase.UpdateSavedQuestionNote(c.Request().Context(), user.ID.String(), questionID, req.Note, req.OriginalNote)
+	if err != nil {
+		var conflict *domain.SavedQuestionNoteConflictError
+		if errors.As(err, &conflict) {
+			return c.JSON(http.StatusConflict, dto.SavedQuestionNoteConflictResponse{
+				Message:     conflict.Error(),
+				CurrentNote: conflict.CurrentNote,
+			})
+		}
+		if errors.Is(err, domain.ErrNotFound) {
+			return echo.NewHTTPError(http.StatusNotFound, "saved question not found")
+		}
+		if errors.Is(err, domain.ErrInvalidInput) {
+			return echo.NewHTTPError(http.StatusBadRequest, "note must be at most "+strconv.Itoa(domain.SavedQuestionNoteMaxLength)+" characters")
+		}
+		slog.Error("question_handler_error", "operation", "update_saved_note", "user_id", user.ID.String(), "question_id", questionID, "error", err)
+		return echo.NewHTTPError(http.StatusInternalServerError, "internal server error")
+	}
+
+	return c.JSON(http.StatusOK, dto.UpdateSavedQuestionNoteResponse{
+		QuestionID: questionID,
+		Note:       note,
 	})
 }
 

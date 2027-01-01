@@ -17,3 +17,12 @@ var ErrQuestionQueueDepthExceeded = errors.New("question generation queue depth 
 var ErrPairingNotApproved = errors.New("pairing not approved yet")
 var ErrRateLimitExceeded = errors.New("rate limit exceeded")
 var ErrAccountHasAdminRole = errors.New("account has admin role and cannot be deleted")
+
+// SavedQuestionNoteConflictError means that the note changed after the caller started editing it.
+type SavedQuestionNoteConflictError struct {
+	CurrentNote string
+}
+
+func (e *SavedQuestionNoteConflictError) Error() string {
+	return "saved question note was changed elsewhere"
+}

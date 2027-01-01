@@ -139,7 +139,7 @@ func filterHighlightsByBookOrderIndex(highlights []*domain.Highlight, startIndex
 }
 
 func (u *QuestionUsecase) SaveQuestion(ctx context.Context, userID string, questionID string, note string) error {
-	_, meta, _, err := u.repo.FindByID(ctx, questionID)
+	_, _, _, err := u.repo.FindByID(ctx, questionID)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
 			return domain.ErrNotFound
@@ -148,15 +148,25 @@ func (u *QuestionUsecase) SaveQuestion(ctx context.Context, userID string, quest
 	}
 
 	normalizedNote := strings.TrimSpace(note)
-	if meta != nil && strings.TrimSpace(meta.CreatorID) != strings.TrimSpace(userID) && normalizedNote != "" {
-		return domain.ErrForbidden
-	}
-
 	if err := u.repo.SaveForUser(ctx, userID, questionID, normalizedNote); err != nil {
 		return fmt.Errorf("question usecase: save question: %w", err)
 	}
 
 	return nil
+}
+
+// UpdateSavedQuestionNote returns the note as it was stored.
+func (u *QuestionUsecase) UpdateSavedQuestionNote(ctx context.Context, userID, questionID, note, originalNote string) (string, error) {
+	normalizedNote, err := domain.NormalizeSavedQuestionNote(note)
+	if err != nil {
+		return "", err
+	}
+
+	if err := u.repo.UpdateSavedNote(ctx, userID, questionID, normalizedNote, originalNote); err != nil {
+		return "", fmt.Errorf("question usecase: update saved question note: %w", err)
+	}
+
+	return normalizedNote, nil
 }
 
 func isSupportedQuestionSourceType(sourceType domain.SourceType) bool {

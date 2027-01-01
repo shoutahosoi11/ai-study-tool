@@ -98,6 +98,10 @@ func (m *mockQuestionRepository) SaveForUser(ctx context.Context, userID, questi
 	return m.saveForUser(ctx, userID, questionID, note)
 }
 
+func (m *mockQuestionRepository) UpdateSavedNote(ctx context.Context, userID, questionID, note, originalNote string) error {
+	return nil
+}
+
 type mockQuestionSourceResolver struct {
 	resolveHighlights func(ctx context.Context, userID string, sourceType domain.SourceType, sourceID string, bookTitle string, bookAuthor string) ([]*domain.Highlight, error)
 }
@@ -137,25 +141,24 @@ func TestSaveQuestionPassesAuthenticatedUserToRepository(t *testing.T) {
 	}
 }
 
-func TestSaveQuestionRejectsNoteOnOtherUsersQuestion(t *testing.T) {
-	called := false
+func TestSaveQuestionKeepsNoteOnOtherUsersQuestion(t *testing.T) {
+	var savedUserID, savedNote string
 	repo := &mockQuestionRepository{
 		findByID: func(ctx context.Context, id string) (*domain.Question, *domain.QuestionMeta, *domain.QuestionStats, error) {
 			return &domain.Question{ID: id}, &domain.QuestionMeta{CreatorID: "owner-user"}, nil, nil
 		},
 		saveForUser: func(ctx context.Context, userID, questionID, note string) error {
-			called = true
+			savedUserID, savedNote = userID, note
 			return nil
 		},
 	}
 	uc := usecase.NewQuestionUsecase(repo, &mockQuestionSourceResolver{})
 
-	err := uc.SaveQuestion(context.Background(), "other-user", "question-1", "not allowed")
-	if !errors.Is(err, domain.ErrForbidden) {
-		t.Fatalf("expected ErrForbidden, got %v", err)
+	if err := uc.SaveQuestion(context.Background(), "other-user", "question-1", "覚える"); err != nil {
+		t.Fatalf("SaveQuestion failed: %v", err)
 	}
-	if called {
-		t.Fatal("SaveForUser must not be called for another user's noted question")
+	if savedUserID != "other-user" || savedNote != "覚える" {
+		t.Fatalf("saved user=%q note=%q, want the caller's note", savedUserID, savedNote)
 	}
 }
 
