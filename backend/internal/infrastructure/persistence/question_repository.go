@@ -818,6 +818,10 @@ WHERE user_id = $1
 `, uID, qID).Scan(&currentNote); err != nil {
 		return wrapQuestionError("read current saved note", err)
 	}
+	// Another request may have stored the same note between the UPDATE and this read.
+	if currentNote == note {
+		return nil
+	}
 	return &domain.SavedQuestionNoteConflictError{CurrentNote: currentNote}
 }
 
