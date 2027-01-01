@@ -38,7 +38,7 @@ export function SavedQuestionNote({ note, edit, onStart, onDraftChange, onSave, 
             }}
           >
             <p style={{ margin: `0 0 ${theme.spacing.xs}`, ...labelStyle }}>自分のメモ</p>
-            <p style={{ margin: 0, fontSize: theme.fontSize.sm, whiteSpace: "pre-wrap" }}>{note}</p>
+            <p style={{ margin: 0, fontSize: theme.fontSize.sm }}>{note}</p>
           </div>
         )}
         <div style={{ display: "flex", justifyContent: "flex-end" }}>
