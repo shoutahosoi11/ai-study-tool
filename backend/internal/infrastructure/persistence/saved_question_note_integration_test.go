@@ -84,7 +84,7 @@ func TestIntegrationUpdateNoteOnSavedQuestionOfAnotherUser(t *testing.T) {
 	otherQuestionID := app.insertQuestion(t, creator.id)
 	app.saveQuestion(t, me.id, questionID, "古い", time.Now())
 	app.saveQuestion(t, creator.id, questionID, "作成者のメモ", time.Now())
-	app.saveQuestion(t, me.id, otherQuestionID, "別の問題のメモ", time.Now())
+	app.saveQuestion(t, me.id, otherQuestionID, "古い", time.Now())
 
 	response := app.updateNote(me.token, questionID.String(), " 新しい ", "古い")
 
@@ -92,7 +92,7 @@ func TestIntegrationUpdateNoteOnSavedQuestionOfAnotherUser(t *testing.T) {
 		dto.UpdateSavedQuestionNoteResponse{QuestionID: questionID.String(), Note: "新しい"})
 	app.assertNote(t, me.id, questionID, "新しい")
 	app.assertNote(t, creator.id, questionID, "作成者のメモ")
-	app.assertNote(t, me.id, otherQuestionID, "別の問題のメモ")
+	app.assertNote(t, me.id, otherQuestionID, "古い")
 }
 
 func TestIntegrationUpdateNoteOnUnsavedQuestion(t *testing.T) {
@@ -101,6 +101,7 @@ func TestIntegrationUpdateNoteOnUnsavedQuestion(t *testing.T) {
 	other := app.insertUser(t, "other")
 	questionID := app.insertQuestion(t, me.id)
 	app.saveQuestion(t, other.id, questionID, "他人のメモ", time.Now())
+	app.saveQuestion(t, me.id, app.insertQuestion(t, me.id), "別の問題のメモ", time.Now())
 
 	response := app.updateNote(me.token, questionID.String(), "新しい", "他人のメモ")
 
@@ -114,8 +115,8 @@ func TestIntegrationUpdateNoteOnUnsavedQuestion(t *testing.T) {
 	if err := app.db.QueryRow(`SELECT count(*) FROM saved_questions WHERE user_id = $1`, me.id).Scan(&mySaves); err != nil {
 		t.Fatalf("count saves: %v", err)
 	}
-	if mySaves != 0 {
-		t.Errorf("my saved questions = %d, want 0", mySaves)
+	if mySaves != 1 {
+		t.Errorf("my saved questions = %d, want 1", mySaves)
 	}
 	app.assertNote(t, other.id, questionID, "他人のメモ")
 }
@@ -262,14 +263,15 @@ func TestIntegrationUpdateNoteAlreadyStored(t *testing.T) {
 }
 
 // save101Questions returns the ids of my saved questions, newest first.
+// The newest is inserted first, so that only the saved date gives this order.
 func save101Questions(t *testing.T, app *savedQuestionApp, me savedQuestionUser) []string {
 	t.Helper()
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	newestFirst := make([]string, 101)
 	for i := range newestFirst {
 		questionID := app.insertQuestion(t, me.id)
-		app.saveQuestion(t, me.id, questionID, "", start.Add(time.Duration(i)*time.Minute))
-		newestFirst[len(newestFirst)-1-i] = questionID.String()
+		app.saveQuestion(t, me.id, questionID, "", start.Add(time.Duration(len(newestFirst)-i)*time.Minute))
+		newestFirst[i] = questionID.String()
 	}
 	other := app.insertUser(t, "other")
 	app.saveQuestion(t, other.id, app.insertQuestion(t, other.id), "", start)
