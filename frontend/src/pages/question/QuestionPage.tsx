@@ -79,6 +79,16 @@ export function QuestionPage() {
     });
   }
 
+  // A quiz save shares the order of list saves, so that the one started last stays.
+  function handleQuizNoteSaveStart(questionId: string) {
+    const acceptResponse = startNoteSave(questionId);
+    return function (savedNote: string) {
+      if (acceptResponse()) {
+        handleStoredNoteReceived(questionId, savedNote);
+      }
+    };
+  }
+
   async function handleRetrySavedQuestions() {
     setSavedQuestionsError("");
     setSavedQuestionsLoading(true);
@@ -248,6 +258,7 @@ export function QuestionPage() {
           initialNotes={savedQuizNotes}
           mergeInitialNotesIntoExplanation
           mergedNoteLabel="自分のメモ"
+          onNoteSaveStart={handleQuizNoteSaveStart}
           onClose={function () {
             setSavedQuizQuestions([]);
             setSavedQuizNotes({});
@@ -261,6 +272,7 @@ export function QuestionPage() {
           initialNotes={incorrectQuizNotes}
           mergeInitialNotesIntoExplanation
           mergedNoteLabel="自分のメモ"
+          onNoteSaveStart={handleQuizNoteSaveStart}
           onClose={function () {
             setIncorrectQuizQuestions([]);
             setIncorrectQuizNotes({});

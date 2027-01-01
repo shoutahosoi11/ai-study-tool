@@ -36,6 +36,8 @@ type Props = {
   shareEnabled?: boolean;
   onShare?: (payload: QuestionSharePayload) => Promise<void>;
   onShareSuccess?: () => void;
+  // Called when a note save starts; the returned function receives the note once it is stored.
+  onNoteSaveStart?: (questionId: string) => (savedNote: string) => void;
   onClose: () => void;
 };
 
@@ -50,6 +52,7 @@ export function QuestionQuizSessionModal({
   shareEnabled = false,
   onShare,
   onShareSuccess,
+  onNoteSaveStart,
   onClose,
 }: Props) {
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -153,8 +156,23 @@ export function QuestionQuizSessionModal({
       delete next[questionId];
       return next;
     });
+    const sentNote = notes[questionId] ?? "";
+    const finishNoteSave = onNoteSaveStart?.(questionId);
     try {
-      await saveQuestion(questionId, notes[questionId] ?? "");
+      await saveQuestion(questionId, sentNote);
+      if (finishNoteSave) {
+        // The server trims the note too.
+        const savedNote = sentNote.trim();
+        // Treat it as already applied, so that it does not replace what was typed since.
+        const source = previousNotesSourceRef.current;
+        if (source) {
+          previousNotesSourceRef.current = {
+            ...source,
+            initialNotes: { ...source.initialNotes, [questionId]: savedNote },
+          };
+        }
+        finishNoteSave(savedNote);
+      }
       setSavedQuestionIds(function (prev) {
         return {
           ...prev,
