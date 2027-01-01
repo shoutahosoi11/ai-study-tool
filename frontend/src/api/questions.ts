@@ -1,5 +1,13 @@
 import { apiClient } from "./client";
-import type { AnswerResult, IncorrectQuestion, Question, SaveQuestionResult, SavedQuestion } from "../types/question";
+import type {
+  AnswerResult,
+  IncorrectQuestion,
+  Question,
+  SaveQuestionResult,
+  SavedQuestion,
+  UpdateSavedQuestionNoteRequest,
+  UpdateSavedQuestionNoteResult,
+} from "../types/question";
 
 type GenerateQuestionsOptions = {
   questionCount?: number;
@@ -49,6 +57,14 @@ export async function saveQuestion(questionId: string, note: string): Promise<Sa
   const res = await apiClient.post<SaveQuestionResult>(`/questions/${questionId}/save`, {
     note,
   });
+  return res.data;
+}
+
+export async function updateSavedQuestionNote(
+  questionId: string,
+  request: UpdateSavedQuestionNoteRequest
+): Promise<UpdateSavedQuestionNoteResult> {
+  const res = await apiClient.put<UpdateSavedQuestionNoteResult>(`/questions/${questionId}/note`, request);
   return res.data;
 }
 
