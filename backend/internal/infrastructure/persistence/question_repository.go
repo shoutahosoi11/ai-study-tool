@@ -402,7 +402,7 @@ SELECT q.id, q.question_type, q.body, q.options, q.correct_answer, q.explanation
 FROM saved_questions sq
 JOIN questions q ON q.id = sq.question_id
 WHERE sq.user_id = $1
-ORDER BY sq.updated_at DESC
+ORDER BY sq.updated_at DESC, sq.created_at DESC, sq.question_id
 LIMIT $2`
 
 	rows, err := r.db.QueryContext(ctx, query, uID, limit)

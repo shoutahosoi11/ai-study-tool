@@ -308,6 +308,40 @@ func TestIntegrationListSavedWithoutAllReturnsNewest100(t *testing.T) {
 	}
 }
 
+// Saves made before updated_at was added all have the same saved date.
+func TestIntegrationListSavedOrdersEqualSavedDates(t *testing.T) {
+	app := newSavedQuestionApp(t)
+	me := app.insertUser(t, "me")
+	savedAt := time.Date(2026, 1, 10, 0, 0, 0, 0, time.UTC)
+	firstSavedAt := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	// Inserted from the oldest. The two with the same day are inserted larger id first.
+	saves := []struct {
+		id  string
+		day int
+	}{
+		{"00000000-0000-0000-0000-000000000001", 0},
+		{"00000000-0000-0000-0000-000000000002", 1},
+		{"00000000-0000-0000-0000-000000000004", 2},
+		{"00000000-0000-0000-0000-000000000003", 2},
+		{"00000000-0000-0000-0000-000000000005", 3},
+		{"00000000-0000-0000-0000-000000000006", 4},
+	}
+	for _, save := range saves {
+		app.exec(t, `
+INSERT INTO questions (id, user_id, source_type, question_type, body, correct_answer, explanation)
+VALUES ($1, $2, 'kindle_book', 'multiple_choice', 'question', 'answer', 'explanation')`, save.id, me.id)
+		app.exec(t, `INSERT INTO saved_questions (user_id, question_id, created_at, updated_at) VALUES ($1, $2, $3, $4)`,
+			me.id, save.id, firstSavedAt.AddDate(0, 0, save.day), savedAt)
+	}
+
+	got := savedQuestionIDs(app.listSaved(t, me.token, ""))
+
+	want := []string{saves[5].id, saves[4].id, saves[3].id, saves[2].id, saves[1].id, saves[0].id}
+	if !slices.Equal(got, want) {
+		t.Errorf("order = %v, want %v", got, want)
+	}
+}
+
 // savedQuestionApp runs the real routes against a real database.
 // Only the Firebase token check is replaced.
 type savedQuestionApp struct {
