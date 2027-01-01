@@ -1,7 +1,8 @@
 import type { SavedQuestion } from "../types/question";
 
 function normalizeForSearch(text: string): string {
-  return text.normalize("NFKC").toLowerCase();
+  // toLowerCase() turns "Σ" into "ς" or "σ" depending on its position.
+  return text.normalize("NFKC").toLowerCase().replace(/ς/g, "σ");
 }
 
 export function filterSavedQuestions(
