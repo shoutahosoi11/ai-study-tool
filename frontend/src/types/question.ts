@@ -13,6 +13,21 @@ export interface SaveQuestionResult {
   saved: boolean;
 }
 
+export interface UpdateSavedQuestionNoteRequest {
+  note: string;
+  original_note: string;
+}
+
+export interface UpdateSavedQuestionNoteResult {
+  question_id: string;
+  note: string;
+}
+
+export interface SavedQuestionNoteConflict {
+  message: string;
+  current_note: string;
+}
+
 export interface SavedQuestion {
   id: string;
   question_type: "multiple_choice";

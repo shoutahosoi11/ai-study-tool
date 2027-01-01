@@ -31,6 +31,21 @@ type SaveQuestionResponse struct {
 	Saved      bool   `json:"saved"`
 }
 
+type UpdateSavedQuestionNoteRequest struct {
+	Note         string `json:"note"`
+	OriginalNote string `json:"original_note"`
+}
+
+type UpdateSavedQuestionNoteResponse struct {
+	QuestionID string `json:"question_id"`
+	Note       string `json:"note"`
+}
+
+type SavedQuestionNoteConflictResponse struct {
+	Message     string `json:"message"`
+	CurrentNote string `json:"current_note"`
+}
+
 type ManualGenerateQuestionRequest struct {
 	BookKey      string   `json:"book_key"`
 	HighlightIDs []string `json:"highlight_ids"`
