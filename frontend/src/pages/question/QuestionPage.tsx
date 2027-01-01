@@ -8,6 +8,9 @@ import { SavedQuestionsModal } from "../profile/SavedQuestionsModal";
 import { KindleBookSection } from "./KindleBookSection";
 import { QuestionQuizSessionModal } from "./QuestionQuizSessionModal";
 
+// Same as the number the server returns without includeAll.
+const SAVED_QUIZ_QUESTION_LIMIT = 100;
+
 type ReplayQuestionSource = Pick<
   SavedQuestion | IncorrectQuestion,
   "id" | "question_type" | "content" | "options" | "correct_answer" | "explanation"
@@ -40,9 +43,9 @@ export function QuestionPage() {
   const savedNoteChangesRef = useRef<Array<[questionId: string, note: string]>>([]);
 
   // A list response can be read by the server before a note change that finishes first.
-  async function listSavedQuestionsKeepingNewerNotes() {
+  async function listSavedQuestionsKeepingNewerNotes(options?: { includeAll?: boolean }) {
     const changeCountAtRequest = savedNoteChangesRef.current.length;
-    const savedQuestions = await listSavedQuestions();
+    const savedQuestions = await listSavedQuestions(options);
     const newerNotes = new Map(savedNoteChangesRef.current.slice(changeCountAtRequest));
     return savedQuestions.map(function (savedQuestion) {
       return { ...savedQuestion, note: newerNotes.get(savedQuestion.id) ?? savedQuestion.note };
@@ -125,15 +128,16 @@ export function QuestionPage() {
     setSavedQuestionsError("");
     setSavedQuestionsLoading(true);
     try {
-      const savedQuestions = await listSavedQuestionsKeepingNewerNotes();
+      const savedQuestions = await listSavedQuestionsKeepingNewerNotes({ includeAll: true });
+      const savedQuizSource = savedQuestions.slice(0, SAVED_QUIZ_QUESTION_LIMIT);
       setSavedQuestionsList(savedQuestions);
       setSavedQuizNotes(
-        savedQuestions.reduce(function (acc, savedQuestion) {
+        savedQuizSource.reduce(function (acc, savedQuestion) {
           acc[savedQuestion.id] = savedQuestion.note ?? "";
           return acc;
         }, {} as Record<string, string>)
       );
-      setSavedQuizQuestions(savedQuestions.map(toQuestion));
+      setSavedQuizQuestions(savedQuizSource.map(toQuestion));
       if (savedQuestions.length === 0) {
         setSavedQuestionsError("保存された問題がない");
       }

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { getApiErrorStatus } from "../../api/errors";
 import { updateSavedQuestionNote } from "../../api/questions";
 import { Button } from "../../components/common/Button";
+import { filterSavedQuestions } from "../../lib/savedQuestionFilter";
 import { theme } from "../../theme";
 import type { SavedQuestion, SavedQuestionNoteConflict } from "../../types/question";
 import { SavedQuestionNote, type NoteEdit } from "./SavedQuestionNote";
@@ -30,6 +31,8 @@ function formatSavedAt(savedAt: string) {
 export function SavedQuestionsModal({ questions, loading, error, onNoteChange, onNoteConflict, onClose }: Props) {
   // Kept here, not in each item, so that input survives while an item is not rendered.
   const [noteEdits, setNoteEdits] = useState<Record<string, NoteEdit>>({});
+  const [searchText, setSearchText] = useState("");
+  const shownQuestions = filterSavedQuestions(questions, searchText);
 
   function setNoteEdit(questionId: string, edit: NoteEdit) {
     setNoteEdits(function (prev) {
@@ -134,7 +137,32 @@ export function SavedQuestionsModal({ questions, loading, error, onNoteChange, o
           </p>
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: theme.spacing.md }}>
-            {questions.map(function (question, index) {
+            <label style={{ display: "flex", flexDirection: "column", gap: theme.spacing.xs }}>
+              <span style={{ fontSize: theme.fontSize.xs, color: theme.colors.secondary }}>検索</span>
+              <input
+                type="search"
+                value={searchText}
+                onChange={function (event) {
+                  setSearchText(event.target.value);
+                }}
+                style={{
+                  width: "100%",
+                  padding: theme.spacing.sm,
+                  border: `1px solid ${theme.colors.border}`,
+                  borderRadius: theme.radius.sm,
+                  fontSize: theme.fontSize.sm,
+                  background: theme.colors.background,
+                  color: theme.colors.primary,
+                  boxSizing: "border-box",
+                }}
+              />
+            </label>
+            {shownQuestions.length === 0 && (
+              <p style={{ margin: 0, color: theme.colors.secondary, fontSize: theme.fontSize.sm }}>
+                見つかりません
+              </p>
+            )}
+            {shownQuestions.map(function (question, index) {
               return (
                 <div
                   key={question.id}
