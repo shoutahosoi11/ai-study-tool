@@ -14,6 +14,7 @@ type Props = {
   loading: boolean;
   error: string;
   onNoteChange: (questionId: string, note: string) => void;
+  onNoteConflict: (questionId: string, currentNote: string) => void;
   onClose: () => void;
 };
 
@@ -26,7 +27,7 @@ function formatSavedAt(savedAt: string) {
   return date.toLocaleString("ja-JP");
 }
 
-export function SavedQuestionsModal({ questions, loading, error, onNoteChange, onClose }: Props) {
+export function SavedQuestionsModal({ questions, loading, error, onNoteChange, onNoteConflict, onClose }: Props) {
   // Kept here, not in each item, so that input survives while an item is not rendered.
   const [noteEdits, setNoteEdits] = useState<Record<string, NoteEdit>>({});
 
@@ -66,6 +67,7 @@ export function SavedQuestionsModal({ questions, loading, error, onNoteChange, o
           saving: false,
           error: "",
         });
+        onNoteConflict(questionId, conflict.current_note);
         return;
       }
 

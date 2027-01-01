@@ -49,19 +49,24 @@ export function QuestionPage() {
     });
   }
 
-  function handleSavedNoteChange(questionId: string, note: string) {
+  // Updates what the quiz and later list responses use, without touching the shown list.
+  function handleStoredNoteReceived(questionId: string, note: string) {
     savedNoteChangesRef.current.push([questionId, note]);
-    setSavedQuestionsList(function (prev) {
-      return prev.map(function (savedQuestion) {
-        return savedQuestion.id === questionId ? { ...savedQuestion, note } : savedQuestion;
-      });
-    });
     setSavedQuizNotes(function (prev) {
       // A closed quiz has no notes; do not create a copy for it again.
       if (!(questionId in prev) || prev[questionId] === note) {
         return prev;
       }
       return { ...prev, [questionId]: note };
+    });
+  }
+
+  function handleSavedNoteChange(questionId: string, note: string) {
+    handleStoredNoteReceived(questionId, note);
+    setSavedQuestionsList(function (prev) {
+      return prev.map(function (savedQuestion) {
+        return savedQuestion.id === questionId ? { ...savedQuestion, note } : savedQuestion;
+      });
     });
   }
 
@@ -256,6 +261,7 @@ export function QuestionPage() {
           loading={savedQuestionsLoading}
           error={savedQuestionsError}
           onNoteChange={handleSavedNoteChange}
+          onNoteConflict={handleStoredNoteReceived}
           onClose={function () {
             setSavedQuestionsOpen(false);
           }}

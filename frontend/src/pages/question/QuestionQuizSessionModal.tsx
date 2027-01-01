@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { saveQuestion, submitAnswer } from "../../api/questions";
 import { Button } from "../../components/common/Button";
+import { applyInitialNoteChanges } from "../../lib/applyInitialNoteChanges";
 import { theme } from "../../theme";
 import type { AnswerResult, Question } from "../../types/question";
 
@@ -71,9 +72,22 @@ export function QuestionQuizSessionModal({
   const currentQuestion = questions[currentIndex];
   const isSummary = !loading && currentIndex >= questions.length && questions.length > 0;
 
+  const previousNotesSourceRef = useRef<{ questions: Question[]; initialNotes: Record<string, string> } | null>(null);
+
   useEffect(
     function () {
-      setNotes(initialNotes ?? {});
+      const previous = previousNotesSourceRef.current;
+      const nextInitialNotes = initialNotes ?? {};
+      previousNotesSourceRef.current = { questions, initialNotes: nextInitialNotes };
+
+      if (!previous || previous.questions !== questions) {
+        setNotes(nextInitialNotes);
+        return;
+      }
+
+      setNotes(function (prev) {
+        return applyInitialNoteChanges(prev, previous.initialNotes, nextInitialNotes);
+      });
     },
     [initialNotes, questions]
   );
