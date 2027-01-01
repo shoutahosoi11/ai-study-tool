@@ -796,7 +796,7 @@ UPDATE saved_questions
 SET note = $3
 WHERE user_id = $1
   AND question_id = $2
-  AND (COALESCE(note, '') = $4 OR COALESCE(note, '') = $3)
+  AND COALESCE(note, '') = $4
 `, uID, qID, note, originalNote)
 	if err != nil {
 		return fmt.Errorf("question repo: update saved note: %w", err)
@@ -818,7 +818,8 @@ WHERE user_id = $1
 `, uID, qID).Scan(&currentNote); err != nil {
 		return wrapQuestionError("read current saved note", err)
 	}
-	// Another request may have stored the same note between the UPDATE and this read.
+	// Succeed when the note is already the requested one: a retry after a lost
+	// response, or another request that stored the same note first.
 	if currentNote == note {
 		return nil
 	}
