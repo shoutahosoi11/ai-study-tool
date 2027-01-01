@@ -419,7 +419,7 @@ LIMIT $2`
 			body          string
 			optionsJSON   []byte
 			correctAnswer string
-			explanation   string
+			explanation   sql.NullString
 			note          sql.NullString
 			savedAt       sql.NullTime
 		)
@@ -435,7 +435,7 @@ LIMIT $2`
 				Content:       body,
 				Options:       decodeQuestionOptionsBytes(optionsJSON),
 				CorrectAnswer: correctAnswer,
-				Explanation:   explanation,
+				Explanation:   nullStringOrEmpty(explanation),
 			},
 			Note:    note.String,
 			SavedAt: savedAt.Time,

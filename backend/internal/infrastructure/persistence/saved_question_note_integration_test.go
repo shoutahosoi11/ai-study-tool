@@ -342,6 +342,20 @@ VALUES ($1, $2, 'kindle_book', 'multiple_choice', 'question', 'answer', 'explana
 	}
 }
 
+func TestIntegrationListSavedQuestionWithoutExplanation(t *testing.T) {
+	app := newSavedQuestionApp(t)
+	me := app.insertUser(t, "me")
+	questionID := app.insertQuestion(t, me.id)
+	app.saveQuestion(t, me.id, questionID, "", time.Now())
+	app.exec(t, `UPDATE questions SET explanation = NULL WHERE id = $1`, questionID)
+
+	list := app.listSaved(t, me.token, "?all=true")
+
+	if len(list) != 1 || list[0].ID != questionID.String() || list[0].Explanation != "" {
+		t.Errorf("saved list = %+v, want the question with an empty explanation", list)
+	}
+}
+
 // savedQuestionApp runs the real routes against a real database.
 // Only the Firebase token check is replaced.
 type savedQuestionApp struct {
