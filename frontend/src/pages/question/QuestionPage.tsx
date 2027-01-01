@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { listIncorrectQuestions, listSavedQuestions } from "../../api/questions";
 import { Button } from "../../components/common/Button";
+import { createSaveResponseOrder } from "../../lib/saveResponseOrder";
 import { theme } from "../../theme";
 import type { IncorrectQuestion, Question, SavedQuestion } from "../../types/question";
 import { IncorrectQuestionsModal } from "../profile/IncorrectQuestionsModal";
@@ -42,26 +43,31 @@ export function QuestionPage() {
   const [incorrectQuizNotes, setIncorrectQuizNotes] = useState<Record<string, string>>({});
   const savedNoteChangesRef = useRef<Array<[questionId: string, note: string]>>([]);
 
+  // Kept here because a save can finish after the list that started it is closed.
+  const [startNoteSave] = useState(createSaveResponseOrder);
+
   // A list response can be read by the server before a note change that finishes first.
-  async function listSavedQuestionsKeepingNewerNotes(options?: { includeAll?: boolean }) {
+  async function listKeepingNewerNotes<T extends { id: string; note: string }>(listQuestions: () => Promise<T[]>) {
     const changeCountAtRequest = savedNoteChangesRef.current.length;
-    const savedQuestions = await listSavedQuestions(options);
+    const listedQuestions = await listQuestions();
     const newerNotes = new Map(savedNoteChangesRef.current.slice(changeCountAtRequest));
-    return savedQuestions.map(function (savedQuestion) {
-      return { ...savedQuestion, note: newerNotes.get(savedQuestion.id) ?? savedQuestion.note };
+    return listedQuestions.map(function (listedQuestion) {
+      return { ...listedQuestion, note: newerNotes.get(listedQuestion.id) ?? listedQuestion.note };
     });
   }
 
   // Updates what the quiz and later list responses use, without touching the shown list.
   function handleStoredNoteReceived(questionId: string, note: string) {
     savedNoteChangesRef.current.push([questionId, note]);
-    setSavedQuizNotes(function (prev) {
+    function replaceNoteOfOpenQuiz(prev: Record<string, string>) {
       // A closed quiz has no notes; do not create a copy for it again.
       if (!(questionId in prev) || prev[questionId] === note) {
         return prev;
       }
       return { ...prev, [questionId]: note };
-    });
+    }
+    setSavedQuizNotes(replaceNoteOfOpenQuiz);
+    setIncorrectQuizNotes(replaceNoteOfOpenQuiz);
   }
 
   function handleSavedNoteChange(questionId: string, note: string) {
@@ -77,7 +83,7 @@ export function QuestionPage() {
     setSavedQuestionsError("");
     setSavedQuestionsLoading(true);
     try {
-      const savedQuestions = await listSavedQuestionsKeepingNewerNotes();
+      const savedQuestions = await listKeepingNewerNotes(listSavedQuestions);
       if (savedQuestions.length === 0) {
         setSavedQuestionsError("保存された問題がない");
         return;
@@ -102,7 +108,7 @@ export function QuestionPage() {
     setIncorrectQuestionsError("");
     setIncorrectQuestionsLoading(true);
     try {
-      const incorrectQuestions = await listIncorrectQuestions();
+      const incorrectQuestions = await listKeepingNewerNotes(listIncorrectQuestions);
       if (incorrectQuestions.length === 0) {
         setIncorrectQuestionsError("間違った問題がない");
         return;
@@ -128,7 +134,9 @@ export function QuestionPage() {
     setSavedQuestionsError("");
     setSavedQuestionsLoading(true);
     try {
-      const savedQuestions = await listSavedQuestionsKeepingNewerNotes({ includeAll: true });
+      const savedQuestions = await listKeepingNewerNotes(function () {
+        return listSavedQuestions({ includeAll: true });
+      });
       const savedQuizSource = savedQuestions.slice(0, SAVED_QUIZ_QUESTION_LIMIT);
       setSavedQuestionsList(savedQuestions);
       setSavedQuizNotes(
@@ -153,7 +161,7 @@ export function QuestionPage() {
     setIncorrectQuestionsError("");
     setIncorrectQuestionsLoading(true);
     try {
-      const incorrectQuestions = await listIncorrectQuestions();
+      const incorrectQuestions = await listKeepingNewerNotes(listIncorrectQuestions);
       setIncorrectQuestionsList(incorrectQuestions);
       setIncorrectQuizNotes(
         incorrectQuestions.reduce(function (acc, incorrectQuestion) {
@@ -264,6 +272,7 @@ export function QuestionPage() {
           questions={savedQuestionsList}
           loading={savedQuestionsLoading}
           error={savedQuestionsError}
+          onNoteSaveStart={startNoteSave}
           onNoteChange={handleSavedNoteChange}
           onNoteConflict={handleStoredNoteReceived}
           onClose={function () {

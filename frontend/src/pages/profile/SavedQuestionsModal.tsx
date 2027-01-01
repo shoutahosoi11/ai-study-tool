@@ -14,6 +14,8 @@ type Props = {
   questions: SavedQuestion[];
   loading: boolean;
   error: string;
+  // The returned function tells whether the response of this save is still the newest.
+  onNoteSaveStart: (questionId: string) => () => boolean;
   onNoteChange: (questionId: string, note: string) => void;
   onNoteConflict: (questionId: string, currentNote: string) => void;
   onClose: () => void;
@@ -28,7 +30,15 @@ function formatSavedAt(savedAt: string) {
   return date.toLocaleString("ja-JP");
 }
 
-export function SavedQuestionsModal({ questions, loading, error, onNoteChange, onNoteConflict, onClose }: Props) {
+export function SavedQuestionsModal({
+  questions,
+  loading,
+  error,
+  onNoteSaveStart,
+  onNoteChange,
+  onNoteConflict,
+  onClose,
+}: Props) {
   // Kept here, not in each item, so that input survives while an item is not rendered.
   const [noteEdits, setNoteEdits] = useState<Record<string, NoteEdit>>({});
   const [searchText, setSearchText] = useState("");
@@ -56,10 +66,13 @@ export function SavedQuestionsModal({ questions, loading, error, onNoteChange, o
     }
 
     setNoteEdit(questionId, { ...edit, saving: true, error: "" });
+    const acceptResponse = onNoteSaveStart(questionId);
     try {
       const result = await updateSavedQuestionNote(questionId, { note, original_note: edit.originalNote });
       removeNoteEdit(questionId);
-      onNoteChange(questionId, result.note);
+      if (acceptResponse()) {
+        onNoteChange(questionId, result.note);
+      }
     } catch (saveError) {
       if (getApiErrorStatus(saveError) === 409) {
         const conflict = (saveError as AxiosError<SavedQuestionNoteConflict>).response!.data;
@@ -70,7 +83,9 @@ export function SavedQuestionsModal({ questions, loading, error, onNoteChange, o
           saving: false,
           error: "",
         });
-        onNoteConflict(questionId, conflict.current_note);
+        if (acceptResponse()) {
+          onNoteConflict(questionId, conflict.current_note);
+        }
         return;
       }
 
