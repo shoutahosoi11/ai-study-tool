@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { saveQuestion, submitAnswer } from "../../api/questions";
 import { Button } from "../../components/common/Button";
+import { applyInitialNoteChanges } from "../../lib/applyInitialNoteChanges";
 import { theme } from "../../theme";
 import type { AnswerResult, Question } from "../../types/question";
 
@@ -35,6 +36,8 @@ type Props = {
   shareEnabled?: boolean;
   onShare?: (payload: QuestionSharePayload) => Promise<void>;
   onShareSuccess?: () => void;
+  // Called when a note save starts; the returned function receives the note once it is stored.
+  onNoteSaveStart?: (questionId: string) => (savedNote: string) => void;
   onClose: () => void;
 };
 
@@ -49,6 +52,7 @@ export function QuestionQuizSessionModal({
   shareEnabled = false,
   onShare,
   onShareSuccess,
+  onNoteSaveStart,
   onClose,
 }: Props) {
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -71,9 +75,22 @@ export function QuestionQuizSessionModal({
   const currentQuestion = questions[currentIndex];
   const isSummary = !loading && currentIndex >= questions.length && questions.length > 0;
 
+  const previousNotesSourceRef = useRef<{ questions: Question[]; initialNotes: Record<string, string> } | null>(null);
+
   useEffect(
     function () {
-      setNotes(initialNotes ?? {});
+      const previous = previousNotesSourceRef.current;
+      const nextInitialNotes = initialNotes ?? {};
+      previousNotesSourceRef.current = { questions, initialNotes: nextInitialNotes };
+
+      if (!previous || previous.questions !== questions) {
+        setNotes(nextInitialNotes);
+        return;
+      }
+
+      setNotes(function (prev) {
+        return applyInitialNoteChanges(prev, previous.initialNotes, nextInitialNotes);
+      });
     },
     [initialNotes, questions]
   );
@@ -139,8 +156,23 @@ export function QuestionQuizSessionModal({
       delete next[questionId];
       return next;
     });
+    const sentNote = notes[questionId] ?? "";
+    const finishNoteSave = onNoteSaveStart?.(questionId);
     try {
-      await saveQuestion(questionId, notes[questionId] ?? "");
+      await saveQuestion(questionId, sentNote);
+      if (finishNoteSave) {
+        // The server trims the note too.
+        const savedNote = sentNote.trim();
+        // Treat it as already applied, so that it does not replace what was typed since.
+        const source = previousNotesSourceRef.current;
+        if (source) {
+          previousNotesSourceRef.current = {
+            ...source,
+            initialNotes: { ...source.initialNotes, [questionId]: savedNote },
+          };
+        }
+        finishNoteSave(savedNote);
+      }
       setSavedQuestionIds(function (prev) {
         return {
           ...prev,

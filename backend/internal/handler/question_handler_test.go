@@ -43,6 +43,10 @@ func (s *stubQuestionUsecase) SaveQuestion(ctx context.Context, userID string, q
 	return s.saveQuestion(ctx, userID, questionID, note)
 }
 
+func (s *stubQuestionUsecase) UpdateSavedQuestionNote(ctx context.Context, userID, questionID, note, originalNote string) (string, error) {
+	return note, nil
+}
+
 type stubQuestionSyncUsecase struct {
 	syncQuestionStock       func(ctx context.Context, user *domain.User) (*usecase.SyncQuestionStockResult, error)
 	evaluateBookAfterAnswer func(ctx context.Context, user *domain.User, questionID string) error

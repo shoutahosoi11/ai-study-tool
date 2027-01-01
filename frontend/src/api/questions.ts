@@ -1,5 +1,13 @@
 import { apiClient } from "./client";
-import type { AnswerResult, IncorrectQuestion, Question, SaveQuestionResult, SavedQuestion } from "../types/question";
+import type {
+  AnswerResult,
+  IncorrectQuestion,
+  Question,
+  SaveQuestionResult,
+  SavedQuestion,
+  UpdateSavedQuestionNoteRequest,
+  UpdateSavedQuestionNoteResult,
+} from "../types/question";
 
 type GenerateQuestionsOptions = {
   questionCount?: number;
@@ -28,8 +36,11 @@ export async function listQuestions(): Promise<Question[]> {
   return Array.isArray(res.data) ? res.data : res.data.data ?? [];
 }
 
-export async function listSavedQuestions(): Promise<SavedQuestion[]> {
-  const res = await apiClient.get<SavedQuestion[] | { data?: SavedQuestion[] }>("/questions/saved");
+// Without includeAll the server returns only the newest 100.
+export async function listSavedQuestions(options?: { includeAll?: boolean }): Promise<SavedQuestion[]> {
+  const res = await apiClient.get<SavedQuestion[] | { data?: SavedQuestion[] }>("/questions/saved", {
+    params: options?.includeAll ? { all: true } : undefined,
+  });
   return Array.isArray(res.data) ? res.data : res.data.data ?? [];
 }
 
@@ -49,6 +60,14 @@ export async function saveQuestion(questionId: string, note: string): Promise<Sa
   const res = await apiClient.post<SaveQuestionResult>(`/questions/${questionId}/save`, {
     note,
   });
+  return res.data;
+}
+
+export async function updateSavedQuestionNote(
+  questionId: string,
+  request: UpdateSavedQuestionNoteRequest
+): Promise<UpdateSavedQuestionNoteResult> {
+  const res = await apiClient.put<UpdateSavedQuestionNoteResult>(`/questions/${questionId}/note`, request);
   return res.data;
 }
 

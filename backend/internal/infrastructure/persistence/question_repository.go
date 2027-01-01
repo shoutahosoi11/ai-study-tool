@@ -402,7 +402,7 @@ SELECT q.id, q.question_type, q.body, q.options, q.correct_answer, q.explanation
 FROM saved_questions sq
 JOIN questions q ON q.id = sq.question_id
 WHERE sq.user_id = $1
-ORDER BY sq.updated_at DESC
+ORDER BY sq.updated_at DESC, sq.created_at DESC, sq.question_id
 LIMIT $2`
 
 	rows, err := r.db.QueryContext(ctx, query, uID, limit)
@@ -419,7 +419,7 @@ LIMIT $2`
 			body          string
 			optionsJSON   []byte
 			correctAnswer string
-			explanation   string
+			explanation   sql.NullString
 			note          sql.NullString
 			savedAt       sql.NullTime
 		)
@@ -435,7 +435,7 @@ LIMIT $2`
 				Content:       body,
 				Options:       decodeQuestionOptionsBytes(optionsJSON),
 				CorrectAnswer: correctAnswer,
-				Explanation:   explanation,
+				Explanation:   nullStringOrEmpty(explanation),
 			},
 			Note:    note.String,
 			SavedAt: savedAt.Time,
@@ -776,6 +776,54 @@ func (r *questionRepository) SaveForUser(ctx context.Context, userID, questionID
 	}
 
 	return nil
+}
+
+// UpdateSavedNote overwrites the note only while it is still originalNote.
+// It keeps updated_at, which is the saved date and the order of the saved list.
+func (r *questionRepository) UpdateSavedNote(ctx context.Context, userID, questionID, note, originalNote string) error {
+	uID, err := uuid.Parse(userID)
+	if err != nil {
+		return fmt.Errorf("question repo: parse user id for note update: %w", err)
+	}
+
+	qID, err := uuid.Parse(questionID)
+	if err != nil {
+		return fmt.Errorf("question repo: parse question id for note update: %w", err)
+	}
+
+	result, err := r.db.ExecContext(ctx, `
+UPDATE saved_questions
+SET note = $3
+WHERE user_id = $1
+  AND question_id = $2
+  AND COALESCE(note, '') = $4
+`, uID, qID, note, originalNote)
+	if err != nil {
+		return fmt.Errorf("question repo: update saved note: %w", err)
+	}
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("question repo: update saved note rows affected: %w", err)
+	}
+	if rowsAffected > 0 {
+		return nil
+	}
+
+	var currentNote string
+	if err := r.db.QueryRowContext(ctx, `
+SELECT COALESCE(note, '')
+FROM saved_questions
+WHERE user_id = $1
+  AND question_id = $2
+`, uID, qID).Scan(&currentNote); err != nil {
+		return wrapQuestionError("read current saved note", err)
+	}
+	// Succeed when the note is already the requested one: a retry after a lost
+	// response, or another request that stored the same note first.
+	if currentNote == note {
+		return nil
+	}
+	return &domain.SavedQuestionNoteConflictError{CurrentNote: currentNote}
 }
 
 func (r *questionRepository) GetDailyGeneratedCount(ctx context.Context, userID uuid.UUID, day time.Time) (int, error) {

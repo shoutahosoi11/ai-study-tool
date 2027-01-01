@@ -29,6 +29,7 @@ type QuestionCatalogReader interface {
 	FindByID(ctx context.Context, id string) (*Question, *QuestionMeta, *QuestionStats, error)
 	GetByID(ctx context.Context, id string) (*Question, error)
 	SaveForUser(ctx context.Context, userID, questionID, note string) error
+	UpdateSavedNote(ctx context.Context, userID, questionID, note, originalNote string) error
 }
 
 type QuestionGenerationRepository interface {
@@ -67,6 +68,7 @@ type QuestionLearningRepository interface {
 	ListPreparedByUserIDAndHighlightIDs(ctx context.Context, userID string, highlightIDs []uuid.UUID, limit int) ([]*Question, error)
 	FindByID(ctx context.Context, id string) (*Question, *QuestionMeta, *QuestionStats, error)
 	SaveForUser(ctx context.Context, userID, questionID, note string) error
+	UpdateSavedNote(ctx context.Context, userID, questionID, note, originalNote string) error
 }
 
 type AnswerQuestionRepository interface {
